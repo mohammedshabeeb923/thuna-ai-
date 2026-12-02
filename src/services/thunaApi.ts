@@ -9,6 +9,9 @@ import type {
   UserRole,
 } from '@/types/thuna';
 
+const DEMO_SENIOR_ID = '11111111-1111-4111-8111-111111111111';
+const DEMO_RESPONDER_ID = '33333333-3333-4333-8333-333333333333';
+
 async function apiFetch<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) },
@@ -22,19 +25,13 @@ async function apiFetch<T>(url: string, options?: RequestInit): Promise<T> {
 }
 
 export async function loginWithDemoAccount(params: { email?: string; role?: UserRole }): Promise<Profile> {
-  if (isSupabaseConfigured && supabase && params.email) {
-    const { error } = await supabase.auth.signInWithPassword({
-      email: params.email,
-      password: 'thuna-demo-password',
-    });
-    if (!error) {
-      const { data: prof } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('email', params.email)
-        .single();
-      if (prof) return prof as Profile;
-    }
+  if (isSupabaseConfigured && supabase) {
+    const query = params.email
+      ? supabase.from('profiles').select('*').eq('email', params.email.trim()).maybeSingle()
+      : supabase.from('profiles').select('*').eq('role', params.role || 'senior').maybeSingle();
+
+    const { data: prof } = await query;
+    if (prof) return prof as Profile;
   }
 
   const res = await apiFetch<{ user: Profile }>('/api/auth/login', {
@@ -76,9 +73,14 @@ export async function fetchWorkspaceSnapshot(): Promise<ThunaWorkspaceSnapshot> 
       const seniorProfile = profiles.find((p) => p.role === 'senior') as Profile;
       const familyProfile = profiles.find((p) => p.role === 'family') as Profile;
       const responderProfile = profiles.find((p) => p.role === 'responder') as Profile;
+      const medMap = new Map((medicationSchedules || []).map((m) => [m.id, m.name]));
       const incWithEvents = (incidents || []).map((inc) => ({
         ...inc,
         events: (events || []).filter((e) => e.incident_id === inc.id),
+      }));
+      const enrichedLogs = (medicationLogs || []).map((l) => ({
+        ...l,
+        medication_name: medMap.get(l.schedule_id) || 'Medication',
       }));
       return {
         seniorProfile,
@@ -88,7 +90,7 @@ export async function fetchWorkspaceSnapshot(): Promise<ThunaWorkspaceSnapshot> 
         incidents: incWithEvents,
         fraudReports: fraudReports || [],
         medicationSchedules: medicationSchedules || [],
-        medicationLogs: medicationLogs || [],
+        medicationLogs: enrichedLogs,
         checkins: checkins || [],
         fallAssessments: fallAssessments || [],
         homeSafetyAssessments: homeSafetyAssessments || [],
@@ -140,6 +142,66 @@ export async function triggerEmergencyIncident(payload: {
   locationNote?: string;
   isDemoSimulated?: boolean;
 }) {
+  if (isSupabaseConfigured && supabase) {
+    const { data: existing } = await supabase
+      .from('emergency_incidents')
+      .select('*')
+      .eq('senior_id', DEMO_SENIOR_ID)
+      .in('status', ['active', 'accepted', 'responding', 'arrived'])
+      .limit(1);
+
+    if (existing && existing.length > 0) {
+      return { duplicatePrevented: true, snapshot: await fetchWorkspaceSnapshot() };
+    }
+
+    const { data: created, error } = await supabase
+      .from('emergency_incidents')
+      .insert({
+        senior_id: DEMO_SENIOR_ID,
+        incident_type: payload.incidentType,
+        status: 'active',
+        summary: payload.summary,
+        latitude: payload.latitude ?? null,
+        longitude: payload.longitude ?? null,
+        location_note: payload.locationNote || 'Baker Junction, Kottayam',
+        is_demo_simulated: Boolean(payload.isDemoSimulated),
+      })
+      .select('*')
+      .single();
+
+    if (error || !created) throw new Error(error?.message || 'Failed to create incident in Supabase');
+
+    await Promise.all([
+      supabase.from('emergency_events').insert({
+        incident_id: created.id,
+        actor_id: DEMO_SENIOR_ID,
+        actor_name: 'Lakshmi Amma',
+        event_type: 'created',
+        note: payload.summary,
+      }),
+      supabase.from('notification_logs').insert([
+        {
+          senior_id: DEMO_SENIOR_ID,
+          target_role: 'family',
+          category: 'emergency',
+          title: 'URGENT: Family Emergency Alert',
+          body: `${payload.summary} (Supabase Realtime alert)`,
+          is_demo_notification: true,
+        },
+        {
+          senior_id: DEMO_SENIOR_ID,
+          target_role: 'responder',
+          category: 'emergency',
+          title: 'URGENT: Community Responder Dispatch Needed',
+          body: `${payload.summary} — Accept in Responder Dashboard`,
+          is_demo_notification: true,
+        },
+      ]),
+    ]);
+
+    return { snapshot: await fetchWorkspaceSnapshot() };
+  }
+
   return apiFetch<{ duplicatePrevented?: boolean; snapshot?: ThunaWorkspaceSnapshot }>('/api/incidents', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -156,6 +218,58 @@ export async function updateEmergencyStatus(
     note?: string;
   }
 ) {
+  if (isSupabaseConfigured && supabase) {
+    if (
+      ['accepted', 'responding', 'arrived', 'resolved'].includes(payload.status) &&
+      payload.actorRole !== 'responder'
+    ) {
+      throw new Error('Only an authorized responder can update response status');
+    }
+
+    const defaultNotes: Record<string, string> = {
+      accepted: 'Responder accepted the emergency request.',
+      responding: 'Responder is en route to Baker Junction, Kottayam.',
+      arrived: 'Responder arrived at Lakshmi Amma’s home.',
+      resolved: 'Incident resolved safely.',
+      cancelled: 'False alarm cancelled by senior/family.',
+    };
+
+    const updateFields: Record<string, unknown> = {
+      status: payload.status,
+      updated_at: new Date().toISOString(),
+    };
+    if (payload.actorRole === 'responder') {
+      updateFields.responder_id = payload.actorId || DEMO_RESPONDER_ID;
+    }
+
+    const { error } = await supabase
+      .from('emergency_incidents')
+      .update(updateFields)
+      .eq('id', incidentId);
+    if (error) throw new Error(error.message);
+
+    const noteText = payload.note || defaultNotes[payload.status] || payload.status;
+    await Promise.all([
+      supabase.from('emergency_events').insert({
+        incident_id: incidentId,
+        actor_id: payload.actorId,
+        actor_name: payload.actorName,
+        event_type: payload.status,
+        note: noteText,
+      }),
+      supabase.from('notification_logs').insert({
+        senior_id: DEMO_SENIOR_ID,
+        target_role: 'all',
+        category: 'emergency_update',
+        title: `Emergency Status: ${payload.status.toUpperCase()}`,
+        body: `${payload.actorName}: ${noteText}`,
+        is_demo_notification: true,
+      }),
+    ]);
+
+    return { snapshot: await fetchWorkspaceSnapshot() };
+  }
+
   return apiFetch<{ snapshot: ThunaWorkspaceSnapshot }>(`/api/incidents/${incidentId}/status`, {
     method: 'PATCH',
     body: JSON.stringify(payload),
@@ -169,13 +283,66 @@ export async function analyzeScamSubmission(payload: {
   imageMime?: string | null;
   imageName?: string | null;
 }) {
-  return apiFetch<{ report: FraudReport; snapshot: ThunaWorkspaceSnapshot }>('/api/fraud-reports', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+  // Always run AI analysis on the secure backend (keeps GEMINI_API_KEY off frontend)
+  const serverRes = await apiFetch<{ report: FraudReport; snapshot: ThunaWorkspaceSnapshot }>(
+    '/api/fraud-reports',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+
+  if (isSupabaseConfigured && supabase) {
+    const r = serverRes.report;
+    const { data: inserted, error } = await supabase
+      .from('fraud_reports')
+      .insert({
+        senior_id: DEMO_SENIOR_ID,
+        input_type: r.input_type,
+        raw_content: r.raw_content,
+        image_name: r.image_name,
+        risk_score: r.risk_score,
+        risk_level: r.risk_level,
+        category: r.category,
+        explanation: r.explanation,
+        malayalam_explanation: r.malayalam_explanation,
+        indicators: r.indicators,
+        recommended_action: r.recommended_action,
+        ai_provider: r.ai_provider,
+        notified_family: false,
+      })
+      .select('*')
+      .single();
+
+    if (error || !inserted) throw new Error(error?.message || 'Failed to save fraud report to Supabase');
+    return { report: inserted as FraudReport, snapshot: await fetchWorkspaceSnapshot() };
+  }
+
+  return serverRes;
 }
 
 export async function notifyFamilyAboutFraud(reportId: string) {
+  if (isSupabaseConfigured && supabase) {
+    const { data: rep } = await supabase
+      .from('fraud_reports')
+      .update({ notified_family: true })
+      .eq('id', reportId)
+      .select('*')
+      .single();
+
+    if (rep) {
+      await supabase.from('notification_logs').insert({
+        senior_id: DEMO_SENIOR_ID,
+        target_role: 'family',
+        category: 'fraud',
+        title: `Scam Alert Sent to Family (${rep.risk_level}: ${rep.risk_score}/100)`,
+        body: `${rep.category} — ${rep.explanation}`,
+        is_demo_notification: true,
+      });
+    }
+    return { snapshot: await fetchWorkspaceSnapshot() };
+  }
+
   return apiFetch<{ snapshot: ThunaWorkspaceSnapshot }>(`/api/fraud-reports/${reportId}/notify`, {
     method: 'POST',
   });
@@ -188,7 +355,32 @@ export async function askMalayalamCompanion(payload: { message: string; context?
   });
 }
 
-export async function recordDailyCheckin(payload: { status: 'safe' | 'needs_help'; channel: string; note?: string }) {
+export async function recordDailyCheckin(payload: {
+  status: 'safe' | 'needs_help';
+  channel: string;
+  note?: string;
+}) {
+  if (isSupabaseConfigured && supabase) {
+    const noteText = payload.note || 'Senior confirmed safe';
+    await Promise.all([
+      supabase.from('daily_checkins').insert({
+        senior_id: DEMO_SENIOR_ID,
+        status: payload.status,
+        channel: payload.channel,
+        note: noteText,
+      }),
+      supabase.from('notification_logs').insert({
+        senior_id: DEMO_SENIOR_ID,
+        target_role: 'family',
+        category: 'checkin',
+        title: 'Daily Check-In Confirmed',
+        body: `${noteText} (${payload.channel})`,
+        is_demo_notification: true,
+      }),
+    ]);
+    return { snapshot: await fetchWorkspaceSnapshot() };
+  }
+
   return apiFetch<{ snapshot: ThunaWorkspaceSnapshot }>('/api/checkins', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -200,6 +392,18 @@ export async function addMedicationSchedule(payload: {
   dosage: string;
   reminderTime: string;
 }) {
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase.from('medication_schedules').insert({
+      senior_id: DEMO_SENIOR_ID,
+      name: payload.name,
+      dosage: payload.dosage,
+      reminder_time: payload.reminderTime,
+      active: true,
+    });
+    if (error) throw new Error(error.message);
+    return { snapshot: await fetchWorkspaceSnapshot() };
+  }
+
   return apiFetch<{ snapshot: ThunaWorkspaceSnapshot }>('/api/medications', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -210,6 +414,32 @@ export async function logMedicationAction(
   scheduleId: string,
   payload: { status: 'taken' | 'skipped' | 'snoozed'; note?: string }
 ) {
+  if (isSupabaseConfigured && supabase) {
+    const { data: sched } = await supabase
+      .from('medication_schedules')
+      .select('name, dosage')
+      .eq('id', scheduleId)
+      .single();
+
+    await Promise.all([
+      supabase.from('medication_logs').insert({
+        schedule_id: scheduleId,
+        senior_id: DEMO_SENIOR_ID,
+        status: payload.status,
+        note: payload.note || `${sched?.name || 'Medication'} marked ${payload.status}`,
+      }),
+      supabase.from('notification_logs').insert({
+        senior_id: DEMO_SENIOR_ID,
+        target_role: 'family',
+        category: 'medication',
+        title: `Medication ${payload.status.toUpperCase()}: ${sched?.name || ''}`,
+        body: `${sched?.name || 'Medication'} (${sched?.dosage || ''}) marked ${payload.status}.`,
+        is_demo_notification: true,
+      }),
+    ]);
+    return { snapshot: await fetchWorkspaceSnapshot() };
+  }
+
   return apiFetch<{ snapshot: ThunaWorkspaceSnapshot }>(`/api/medications/${scheduleId}/log`, {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -223,6 +453,39 @@ export async function submitFallAssessment(payload: {
   dizziness: boolean;
   visionProblems: boolean;
 }) {
+  if (isSupabaseConfigured && supabase) {
+    const flags = [
+      payload.previousFalls,
+      payload.balanceProblems,
+      payload.walkingDifficulties,
+      payload.dizziness,
+      payload.visionProblems,
+    ];
+    const riskScore = flags.filter(Boolean).length * 20;
+    const riskLevel = riskScore >= 60 ? 'High' : riskScore >= 30 ? 'Moderate' : 'Low';
+    const recommendations: string[] = [];
+    if (payload.previousFalls) recommendations.push('Schedule a physician review and keep SOS easily reachable.');
+    if (payload.balanceProblems || payload.walkingDifficulties)
+      recommendations.push('Use a walker or cane indoors and remove loose floor rugs.');
+    if (payload.dizziness) recommendations.push('Stand up slowly from bed and stay hydrated.');
+    if (payload.visionProblems) recommendations.push('Increase hallway night-lighting and keep glasses nearby.');
+    if (recommendations.length === 0)
+      recommendations.push('Maintain light daily walking and routine vision checks.');
+
+    await supabase.from('fall_assessments').insert({
+      senior_id: DEMO_SENIOR_ID,
+      previous_falls: payload.previousFalls,
+      balance_problems: payload.balanceProblems,
+      walking_difficulties: payload.walkingDifficulties,
+      dizziness: payload.dizziness,
+      vision_problems: payload.visionProblems,
+      risk_score: riskScore,
+      risk_level: riskLevel,
+      recommendations,
+    });
+    return { snapshot: await fetchWorkspaceSnapshot() };
+  }
+
   return apiFetch<{ snapshot: ThunaWorkspaceSnapshot }>('/api/fall-assessments', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -235,6 +498,39 @@ export async function submitHomeSafetyAssessment(payload: {
   staircaseSafe: boolean;
   kitchenSafe: boolean;
 }) {
+  if (isSupabaseConfigured && supabase) {
+    const hazards: string[] = [];
+    const recs: string[] = [];
+    if (!payload.bathroomSafe) {
+      hazards.push('Bathroom slippery floor or missing grab bars');
+      recs.push('Install bathroom grab rails and non-slip rubber mats.');
+    }
+    if (!payload.bedroomSafe) {
+      hazards.push('Bedroom poor night lighting or obstructed bedside path');
+      recs.push('Add a warm motion-sensor night light next to the bed.');
+    }
+    if (!payload.staircaseSafe) {
+      hazards.push('Staircase missing handrail or uneven steps');
+      recs.push('Ensure sturdy handrails on both sides of steps.');
+    }
+    if (!payload.kitchenSafe) {
+      hazards.push('Kitchen high-shelf strain or wet floor hazard');
+      recs.push('Move daily utensils to waist height and keep floor dry.');
+    }
+    if (recs.length === 0) recs.push('All checked home rooms meet basic fall-safety guidelines.');
+
+    await supabase.from('home_safety_assessments').insert({
+      senior_id: DEMO_SENIOR_ID,
+      bathroom_safe: payload.bathroomSafe,
+      bedroom_safe: payload.bedroomSafe,
+      staircase_safe: payload.staircaseSafe,
+      kitchen_safe: payload.kitchenSafe,
+      hazards_found: hazards,
+      recommendations: recs,
+    });
+    return { snapshot: await fetchWorkspaceSnapshot() };
+  }
+
   return apiFetch<{ snapshot: ThunaWorkspaceSnapshot }>('/api/home-safety', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -242,6 +538,14 @@ export async function submitHomeSafetyAssessment(payload: {
 }
 
 export async function setResponderAvailability(available: boolean) {
+  if (isSupabaseConfigured && supabase) {
+    await supabase
+      .from('profiles')
+      .update({ responder_available: available })
+      .eq('id', DEMO_RESPONDER_ID);
+    return { snapshot: await fetchWorkspaceSnapshot() };
+  }
+
   return apiFetch<{ snapshot: ThunaWorkspaceSnapshot }>('/api/responder/availability', {
     method: 'PATCH',
     body: JSON.stringify({ available }),
@@ -249,6 +553,23 @@ export async function setResponderAvailability(available: boolean) {
 }
 
 export async function adminResetDemo(adminPin: string) {
+  if (adminPin !== 'THUNA-ADMIN-2026') {
+    throw new Error('Invalid administrator PIN');
+  }
+
+  if (isSupabaseConfigured && supabase) {
+    await Promise.all([
+      supabase.from('notification_logs').delete().eq('senior_id', DEMO_SENIOR_ID),
+      supabase.from('emergency_incidents').delete().eq('senior_id', DEMO_SENIOR_ID),
+      supabase.from('fraud_reports').delete().eq('senior_id', DEMO_SENIOR_ID),
+      supabase.from('medication_logs').delete().eq('senior_id', DEMO_SENIOR_ID),
+      supabase.from('daily_checkins').delete().eq('senior_id', DEMO_SENIOR_ID),
+      supabase.from('fall_assessments').delete().eq('senior_id', DEMO_SENIOR_ID),
+      supabase.from('home_safety_assessments').delete().eq('senior_id', DEMO_SENIOR_ID),
+    ]);
+    return { snapshot: await fetchWorkspaceSnapshot() };
+  }
+
   return apiFetch<{ snapshot: ThunaWorkspaceSnapshot }>('/api/admin/reset-demo', {
     method: 'POST',
     body: JSON.stringify({ adminPin }),

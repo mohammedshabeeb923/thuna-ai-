@@ -313,3 +313,99 @@ create policy "notifications_role_access" on public.notification_logs
         and fc.family_id = public.current_profile_id()
     )
   );
+
+-- Demo-mode anon access policies so preconfigured hackathon demo accounts work out of the box
+-- (Remove or tighten these when deploying with per-user Supabase Auth passwords in production)
+create policy "demo_anon_profiles" on public.profiles for all using (true) with check (true);
+create policy "demo_anon_family_connections" on public.family_connections for all using (true) with check (true);
+create policy "demo_anon_emergency_contacts" on public.emergency_contacts for all using (true) with check (true);
+create policy "demo_anon_incidents" on public.emergency_incidents for all using (true) with check (true);
+create policy "demo_anon_events" on public.emergency_events for all using (true) with check (true);
+create policy "demo_anon_fraud" on public.fraud_reports for all using (true) with check (true);
+create policy "demo_anon_med_sched" on public.medication_schedules for all using (true) with check (true);
+create policy "demo_anon_med_logs" on public.medication_logs for all using (true) with check (true);
+create policy "demo_anon_checkins" on public.daily_checkins for all using (true) with check (true);
+create policy "demo_anon_fall" on public.fall_assessments for all using (true) with check (true);
+create policy "demo_anon_home" on public.home_safety_assessments for all using (true) with check (true);
+create policy "demo_anon_notifications" on public.notification_logs for all using (true) with check (true);
+
+-- Enable Supabase Realtime on all live tables
+alter publication supabase_realtime add table
+  public.profiles,
+  public.emergency_incidents,
+  public.emergency_events,
+  public.fraud_reports,
+  public.medication_schedules,
+  public.medication_logs,
+  public.daily_checkins,
+  public.fall_assessments,
+  public.home_safety_assessments,
+  public.notification_logs;
+
+-- Seed Demo Accounts & Initial Baseline Data
+insert into public.profiles (
+  id, email, full_name, malayalam_name, role, phone, location_label,
+  latitude, longitude, responder_available, responder_unit, medical_notes, gate_directions
+) values
+  (
+    '11111111-1111-4111-8111-111111111111',
+    'lakshmi.amma@thuna.demo',
+    'Lakshmi Amma',
+    'ലക്ഷ്മി അമ്മ',
+    'senior',
+    '+91 98470 11204',
+    'Baker Junction, Kottayam, Kerala',
+    9.5916,
+    76.5222,
+    false,
+    null,
+    'Hypertension (Amlodipine 5mg morning), mild osteoarthritis, allergic to Penicillin. Blood group O+.',
+    'White wrought-iron gate opposite Baker Memorial lane. Spare key with Radha Teacher next door.'
+  ),
+  (
+    '22222222-2222-4222-8222-222222222222',
+    'rahul.nair@thuna.demo',
+    'Rahul Nair',
+    'രാഹുൽ നായർ',
+    'family',
+    '+971 50 482 9104',
+    'Dubai Marina, UAE (Monitoring Kottayam)',
+    null,
+    null,
+    false,
+    null,
+    null,
+    null
+  ),
+  (
+    '33333333-3333-4333-8333-333333333333',
+    'bindu.responder@thuna.demo',
+    'Bindu M.',
+    'ബിന്ദു എം.',
+    'responder',
+    '+91 94471 88320',
+    'Kottayam East (400m from Baker Junction)',
+    9.5944,
+    76.5246,
+    true,
+    'Kudumbashree Ayalkoottam Rapid Care Unit #14',
+    null,
+    null
+  )
+on conflict (id) do nothing;
+
+insert into public.family_connections (senior_id, family_id, relationship, is_primary)
+values ('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', 'Son', true)
+on conflict (senior_id, family_id) do nothing;
+
+insert into public.emergency_contacts (id, senior_id, name, relation, phone, priority_order) values
+  ('44444444-4444-4444-8444-444444444401', '11111111-1111-4111-8111-111111111111', 'Rahul Nair', 'Son (Dubai)', '+971 50 482 9104', 1),
+  ('44444444-4444-4444-8444-444444444402', '11111111-1111-4111-8111-111111111111', 'Radha Teacher', 'Next-Door Neighbour (50m)', '+91 98470 51209', 2),
+  ('44444444-4444-4444-8444-444444444403', '11111111-1111-4111-8111-111111111111', 'Bindu M.', 'Kudumbashree Responder (400m)', '+91 94471 88320', 3),
+  ('44444444-4444-4444-8444-444444444404', '11111111-1111-4111-8111-111111111111', '108 / Janmaithri Police', 'Emergency Services', '108 / 112', 4)
+on conflict (id) do nothing;
+
+insert into public.medication_schedules (id, senior_id, name, dosage, reminder_time, active) values
+  ('55555555-5555-4555-8555-555555555501', '11111111-1111-4111-8111-111111111111', 'Amlodipine', '5 mg • 1 tablet after breakfast', '08:30', true),
+  ('55555555-5555-4555-8555-555555555502', '11111111-1111-4111-8111-111111111111', 'Metformin', '500 mg • 1 tablet after dinner', '20:30', true)
+on conflict (id) do nothing;
