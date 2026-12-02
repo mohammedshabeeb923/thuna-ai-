@@ -1380,8 +1380,8 @@ export function SeniorApp({
             className="animate-enter w-full max-w-xl rounded-[28px] border border-zinc-200 bg-white text-[#0A0A0A] shadow-[0_24px_70px_rgba(0,0,0,0.3)] overflow-hidden flex flex-col"
           >
             {/* Top Handle & Gemini-style Sparkle Bar */}
-            <div className="px-4 sm:px-5 pt-2.5 pb-3 border-b border-zinc-100">
-              <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-zinc-300" />
+            <div className="px-4 sm:px-5 pt-2.5 pb-3 border-b border-zinc-100 space-y-2.5">
+              <div className="mx-auto h-1 w-10 rounded-full bg-zinc-300" />
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div
@@ -1392,51 +1392,52 @@ export function SeniorApp({
                     <Sparkles className="h-4 w-4" />
                   </div>
                   <div className="min-w-0">
-                    <h3 className="text-sm font-bold text-[#0A0A0A] font-malayalam leading-tight truncate">
+                    <h3 className="text-sm font-bold text-[#0A0A0A] font-malayalam leading-tight">
                       {listening ? 'കേൾക്കുന്നു... (Listening)' : 'THUNA • തുണ'}
                     </h3>
-                    <p className="text-[11px] text-zinc-500 truncate">
+                    <p className="text-[11px] text-zinc-500">
                       Screen &amp; Scam Voice Assistant
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleSafeCheckin();
-                      speakAssistantResponse(
-                        'രാഹുലിന് സുരക്ഷിത സന്ദേശം അയച്ചിട്ടുണ്ട്.',
-                        'Safe check-in sent to Rahul.'
-                      );
-                    }}
-                    className="inline-flex min-h-[40px] items-center gap-1 whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                    Check-In
-                  </button>
-                  <button
-                    type="button"
-                    disabled={sosBusy || Boolean(activeIncident)}
-                    onClick={() => {
-                      setAssistOpen(false);
-                      handleTriggerSos('sos', 'Triggered SOS from Power-Button Assistant Overlay');
-                    }}
-                    className="inline-flex min-h-[40px] items-center gap-1 whitespace-nowrap rounded-full bg-red-600 px-3 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50 cursor-pointer"
-                  >
-                    <AlertOctagon className="h-3.5 w-3.5 shrink-0" />
-                    SOS
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAssistOpen(false)}
-                    className="flex h-10 w-10 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-100 cursor-pointer"
-                    aria-label="Close Digital Assistant"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setAssistOpen(false)}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-100 cursor-pointer"
+                  aria-label="Close Digital Assistant"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleSafeCheckin();
+                    speakAssistantResponse(
+                      'രാഹുലിന് സുരക്ഷിത സന്ദേശം അയച്ചിട്ടുണ്ട്.',
+                      'Safe check-in sent to Rahul.'
+                    );
+                  }}
+                  className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  Safe Check-In
+                </button>
+                <button
+                  type="button"
+                  disabled={sosBusy || Boolean(activeIncident)}
+                  onClick={() => {
+                    setAssistOpen(false);
+                    handleTriggerSos('sos', 'Triggered SOS from Power-Button Assistant Overlay');
+                  }}
+                  className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-red-600 px-3 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50 cursor-pointer"
+                >
+                  <AlertOctagon className="h-3.5 w-3.5 shrink-0" />
+                  Send SOS
+                </button>
               </div>
             </div>
 
@@ -1535,7 +1536,7 @@ export function SeniorApp({
                   type="text"
                   value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}
-                  placeholder="Ask THUNA in Malayalam or English..."
+                  placeholder="Ask THUNA..."
                   className="min-w-0 flex-1 bg-transparent text-sm text-[#0A0A0A] placeholder:text-zinc-500 focus:outline-none"
                 />
                 {chatInput.trim() && (
