@@ -83,7 +83,7 @@ export function ResponderDashboard({
 
           <Button
             variant={responder.responder_available ? 'outline' : 'default'}
-            className="min-h-[44px]"
+            className="min-h-[44px] w-full sm:w-auto"
             disabled={availBusy}
             onClick={handleToggleAvailability}
           >
@@ -143,10 +143,11 @@ export function ResponderDashboard({
                   <IncidentTimeline incident={inc} />
 
                   {/* Fast-Action Responder Status Buttons */}
-                  <div className="flex flex-wrap gap-2.5">
+                  <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2.5">
                     {inc.status === 'active' && (
                       <Button
                         size="lg"
+                        className="w-full sm:w-auto min-h-[48px]"
                         disabled={isBusy}
                         onClick={() => handleStatusTransition(inc.id, 'accepted')}
                       >
@@ -158,6 +159,7 @@ export function ResponderDashboard({
                     {['accepted'].includes(inc.status) && (
                       <Button
                         size="lg"
+                        className="w-full sm:w-auto min-h-[48px]"
                         disabled={isBusy}
                         onClick={() => handleStatusTransition(inc.id, 'responding')}
                       >
@@ -170,6 +172,7 @@ export function ResponderDashboard({
                       <Button
                         size="lg"
                         variant="outline"
+                        className="w-full sm:w-auto min-h-[48px]"
                         disabled={isBusy}
                         onClick={() => handleStatusTransition(inc.id, 'arrived')}
                       >
@@ -181,6 +184,7 @@ export function ResponderDashboard({
                       <Button
                         size="lg"
                         variant="safe"
+                        className="w-full sm:w-auto min-h-[48px]"
                         disabled={isBusy}
                         onClick={() => handleStatusTransition(inc.id, 'resolved')}
                       >

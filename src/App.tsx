@@ -136,37 +136,41 @@ export default function App() {
     <div className="min-h-screen bg-white text-[#0A0A0A] flex flex-col">
       {/* Crisp Monochrome Header */}
       <header className="sm:sticky sm:top-0 z-40 border-b border-zinc-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto max-w-6xl px-4 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5">
-            <ThunaLogo size={36} className="shrink-0" />
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-base font-extrabold tracking-tight font-malayalam">
-                  THUNA AI (തുണ)
-                </span>
-                <Badge variant="default" className="uppercase">
-                  {currentUser?.role}
-                </Badge>
+        <div className="mx-auto max-w-6xl px-3 sm:px-4 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <ThunaLogo size={36} className="shrink-0" />
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-base font-extrabold tracking-tight font-malayalam truncate">
+                    THUNA AI (തുണ)
+                  </span>
+                  <Badge variant="default" className="uppercase shrink-0">
+                    {currentUser?.role}
+                  </Badge>
+                </div>
+                <p className="text-xs text-zinc-500 truncate">
+                  {currentUser?.full_name} •{' '}
+                  {snapshot?.backendMode === 'supabase' ? 'Supabase Live' : 'SQLite Mode'}
+                </p>
               </div>
-              <p className="text-xs text-zinc-500">
-                {currentUser?.full_name} •{' '}
-                {snapshot?.backendMode === 'supabase' ? 'Supabase Live' : 'SQLite Persistent Mode'}
-              </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" className="min-h-[40px]" onClick={refreshData}>
-              <RefreshCw className="h-3.5 w-3.5" />
-              Sync
+          <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" className="min-h-[40px] px-2.5" onClick={refreshData}>
+              <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+              <span>Sync</span>
             </Button>
-            <Button variant="outline" size="sm" className="min-h-[40px]" onClick={() => setResetModalOpen(true)}>
-              <RotateCcw className="h-3.5 w-3.5" />
-              Admin Reset
+            <Button variant="outline" size="sm" className="min-h-[40px] px-2.5" onClick={() => setResetModalOpen(true)}>
+              <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+              <span className="sm:hidden">Reset</span>
+              <span className="hidden sm:inline">Admin Reset</span>
             </Button>
-            <Button variant="default" size="sm" className="min-h-[40px]" onClick={handleLogout}>
-              <LogOut className="h-3.5 w-3.5" />
-              Switch Account
+            <Button variant="default" size="sm" className="min-h-[40px] px-2.5" onClick={handleLogout}>
+              <LogOut className="h-3.5 w-3.5 shrink-0" />
+              <span className="sm:hidden">Switch</span>
+              <span className="hidden sm:inline">Switch Account</span>
             </Button>
           </div>
         </div>

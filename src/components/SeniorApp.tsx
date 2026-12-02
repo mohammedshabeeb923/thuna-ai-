@@ -502,7 +502,7 @@ export function SeniorApp({
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="mx-auto max-w-4xl space-y-5 sm:space-y-6 pb-20 sm:pb-0">
       {/* Power-Button Digital Assistant Trigger + Back Nav */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         {tab !== 'home' ? (
@@ -768,11 +768,12 @@ export function SeniorApp({
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
+                  className="min-h-[44px] w-full sm:w-auto"
                   onClick={() =>
                     setScamText(
                       'URGENT KSEB: Your electricity will be disconnected tonight at 9:30 PM due to unpaid bill ₹840. Pay immediately via http://kseb-quickpay.in or call +91-9831044912.'
@@ -785,6 +786,7 @@ export function SeniorApp({
                   type="button"
                   size="sm"
                   variant="outline"
+                  className="min-h-[44px] w-full sm:w-auto"
                   onClick={() =>
                     setScamText(
                       'SBI Alert: Your pension KYC has expired. Share your 6-digit OTP immediately or transfer ₹10 to verify@upi to avoid account block.'
@@ -802,14 +804,18 @@ export function SeniorApp({
                   placeholder="Paste suspicious SMS, WhatsApp text, or call message here..."
                 />
 
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <label className="inline-flex items-center gap-2 rounded-xl border border-zinc-300 bg-zinc-50 px-3.5 py-2 text-xs font-semibold text-zinc-800 hover:bg-zinc-100 cursor-pointer">
-                    <Upload className="h-4 w-4" />
-                    <span>{scamImage ? `Image: ${scamImage.name}` : 'Upload Screenshot Image'}</span>
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                  <label className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-zinc-50 px-3.5 py-2 text-xs font-semibold text-zinc-800 hover:bg-zinc-100 cursor-pointer">
+                    <Upload className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{scamImage ? `Image: ${scamImage.name}` : 'Upload Screenshot Image'}</span>
                     <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
                   </label>
 
-                  <Button type="submit" disabled={scamLoading || (!scamText.trim() && !scamImage)}>
+                  <Button
+                    type="submit"
+                    className="min-h-[44px] w-full sm:w-auto"
+                    disabled={scamLoading || (!scamText.trim() && !scamImage)}
+                  >
                     {scamLoading ? (
                       <>
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -986,7 +992,7 @@ export function SeniorApp({
 
             {speechNotice && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5">{speechNotice}</p>}
 
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-nowrap gap-2 overflow-x-auto pb-1">
               {[
                 'എനിക്ക് സുഖമാണ് (I am well)',
                 'KSEB bill message fake aano?',
@@ -997,7 +1003,7 @@ export function SeniorApp({
                   key={sample}
                   type="button"
                   onClick={() => handleSendChat(sample)}
-                  className="rounded-full border border-zinc-300 bg-white px-3 py-1 text-xs font-medium text-zinc-800 hover:border-black cursor-pointer"
+                  className="shrink-0 min-h-[38px] rounded-full border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 hover:border-black cursor-pointer"
                 >
                   {sample}
                 </button>
@@ -1014,12 +1020,24 @@ export function SeniorApp({
               <Input
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
-                placeholder="Type in Malayalam, English, or Manglish..."
+                placeholder="Type Malayalam, English, or Manglish..."
+                className="min-h-[44px]"
               />
-              <Button type="button" variant={listening ? 'danger' : 'outline'} onClick={handleVoiceMic}>
+              <Button
+                type="button"
+                variant={listening ? 'danger' : 'outline'}
+                className="min-h-[44px] min-w-[44px] shrink-0"
+                onClick={handleVoiceMic}
+                aria-label="Speak"
+              >
                 {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
               </Button>
-              <Button type="submit" disabled={chatBusy || !chatInput.trim()}>
+              <Button
+                type="submit"
+                className="min-h-[44px] min-w-[44px] shrink-0"
+                disabled={chatBusy || !chatInput.trim()}
+                aria-label="Send"
+              >
                 {chatBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
               </Button>
             </form>
@@ -1030,15 +1048,17 @@ export function SeniorApp({
       {/* TAB 4: FALL SAFETY (PREVENTION + DEMO SENSOR) */}
       {tab === 'fall' && (
         <div className="space-y-4">
-          <div className="flex gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <Button
               variant={fallTab === 'sensor' ? 'default' : 'outline'}
+              className="min-h-[44px]"
               onClick={() => setFallTab('sensor')}
             >
               Simulated Fall Sensor (Demo)
             </Button>
             <Button
               variant={fallTab === 'prevention' ? 'default' : 'outline'}
+              className="min-h-[44px]"
               onClick={() => setFallTab('prevention')}
             >
               Fall Prevention &amp; Home Safety
@@ -1074,20 +1094,22 @@ export function SeniorApp({
                   </select>
                 </div>
 
-                <div className="flex flex-wrap gap-3">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2.5">
                   <Button
                     size="lg"
                     variant="danger"
+                    className="w-full sm:w-auto min-h-[48px] h-auto py-2.5 whitespace-normal text-center"
                     disabled={fallCountdown !== null}
                     onClick={() => setFallCountdown(fallDelaySec)}
                   >
-                    <Activity className="h-5 w-5" />
-                    DEMO SENSOR: Trigger Simulated Fall Event
+                    <Activity className="h-5 w-5 shrink-0" />
+                    <span>DEMO SENSOR: Trigger Simulated Fall Event</span>
                   </Button>
 
                   <Button
                     size="lg"
                     variant={phoneMotionArmed ? 'default' : 'outline'}
+                    className="w-full sm:w-auto min-h-[48px] h-auto py-2.5 whitespace-normal text-center"
                     onClick={handleArmPhoneAccelerometer}
                   >
                     {phoneMotionArmed
@@ -1098,6 +1120,7 @@ export function SeniorApp({
                   <Button
                     size="lg"
                     variant={tapAnywhereArmed ? 'danger' : 'outline'}
+                    className="w-full sm:w-auto min-h-[48px] h-auto py-2.5 whitespace-normal text-center"
                     onClick={() => setTapAnywhereArmed((v) => !v)}
                   >
                     {tapAnywhereArmed ? 'Disarm Quick-Tap Mode' : 'Arm Quick-Tap Fall Trigger'}
@@ -1242,14 +1265,16 @@ export function SeniorApp({
                   value={medName}
                   onChange={(e) => setMedName(e.target.value)}
                   placeholder="Medication name"
+                  className="min-h-[44px]"
                 />
                 <Input
                   value={medDosage}
                   onChange={(e) => setMedDosage(e.target.value)}
                   placeholder="Dosage instructions"
+                  className="min-h-[44px]"
                 />
-                <Input type="time" value={medTime} onChange={(e) => setMedTime(e.target.value)} />
-                <Button type="submit" disabled={medBusy || !medName.trim() || !medDosage.trim()}>
+                <Input type="time" value={medTime} onChange={(e) => setMedTime(e.target.value)} className="min-h-[44px]" />
+                <Button type="submit" className="min-h-[44px]" disabled={medBusy || !medName.trim() || !medDosage.trim()}>
                   Add Medication
                 </Button>
               </form>
@@ -1258,7 +1283,7 @@ export function SeniorApp({
                 {snapshot.medicationSchedules.map((med) => (
                   <div
                     key={med.id}
-                    className="rounded-xl border border-zinc-200 p-4 flex flex-wrap items-center justify-between gap-3"
+                    className="rounded-xl border border-zinc-200 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
                   >
                     <div>
                       <div className="flex items-center gap-2">
@@ -1271,10 +1296,11 @@ export function SeniorApp({
                       <p className="text-xs text-zinc-600 mt-0.5">{med.dosage}</p>
                     </div>
 
-                    <div className="flex flex-wrap gap-2">
+                    <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto">
                       <Button
                         size="sm"
                         variant="safe"
+                        className="min-h-[44px]"
                         disabled={medBusy}
                         onClick={() => handleMedAction(med.id, 'taken')}
                       >
@@ -1283,6 +1309,7 @@ export function SeniorApp({
                       <Button
                         size="sm"
                         variant="outline"
+                        className="min-h-[44px]"
                         disabled={medBusy}
                         onClick={() => handleMedAction(med.id, 'snoozed')}
                       >
@@ -1291,6 +1318,7 @@ export function SeniorApp({
                       <Button
                         size="sm"
                         variant="outline"
+                        className="min-h-[44px]"
                         disabled={medBusy}
                         onClick={() => handleMedAction(med.id, 'skipped')}
                       >
@@ -1299,6 +1327,7 @@ export function SeniorApp({
                       <Button
                         size="sm"
                         variant="secondary"
+                        className="min-h-[44px]"
                         onClick={async () => {
                           const res = await triggerBrowserMedicationNotification(med.name, med.dosage);
                           onNotify(
@@ -1358,7 +1387,7 @@ export function SeniorApp({
                 </div>
                 <a
                   href={`tel:${c.phone.replace(/\s+/g, '')}`}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#0A0A0A] px-4 py-2 text-sm font-semibold text-white hover:bg-zinc-800"
+                  className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#0A0A0A] px-4 py-2 text-sm font-semibold text-white hover:bg-zinc-800"
                 >
                   <PhoneCall className="h-4 w-4" />
                   {c.phone}
@@ -1367,6 +1396,26 @@ export function SeniorApp({
             ))}
           </CardContent>
         </Card>
+      )}
+
+      {/* MOBILE THUMB-REACHABLE FLOATING ASSIST DOCK */}
+      {!assistOpen && (
+        <div className="sm:hidden fixed bottom-3 inset-x-3 z-30">
+          <button
+            type="button"
+            onClick={() => {
+              playChime('chime');
+              setAssistOpen(true);
+            }}
+            className="flex w-full min-h-[52px] items-center justify-between rounded-full border border-zinc-800 bg-[#0A0A0A] px-5 py-2.5 text-white shadow-xl active:scale-[0.99] transition cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5">
+              <Sparkles className="h-4 w-4 shrink-0" />
+              <span className="text-sm font-bold font-malayalam">തുണ • Ask THUNA Voice</span>
+            </div>
+            <Mic className="h-4 w-4 shrink-0" />
+          </button>
+        </div>
       )}
 
       {/* GEMINI-STYLE DEFAULT DIGITAL ASSISTANT BOTTOM OVERLAY */}

@@ -150,14 +150,20 @@ export function LoginScreen({
             <CardTitle className="text-sm">Or sign in with demo email</CardTitle>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleManualLogin} className="flex gap-2">
+            <form onSubmit={handleManualLogin} className="flex flex-col sm:flex-row gap-2">
               <Input
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="lakshmi.amma@thuna.demo"
+                className="min-h-[44px]"
               />
-              <Button type="submit" variant="outline" disabled={loadingRole !== null || !email.trim()}>
+              <Button
+                type="submit"
+                variant="outline"
+                className="min-h-[44px] w-full sm:w-auto"
+                disabled={loadingRole !== null || !email.trim()}
+              >
                 {loadingRole === 'manual' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Sign In'}
               </Button>
             </form>

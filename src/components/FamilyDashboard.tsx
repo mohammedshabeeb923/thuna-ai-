@@ -255,7 +255,7 @@ export function FamilyDashboard({ snapshot }: { snapshot: ThunaWorkspaceSnapshot
             {latestHome ? (
               <div className="rounded-xl border border-zinc-200 p-4 space-y-2">
                 <div className="text-sm font-bold">Home Room Safety</div>
-                <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                   <span>Bathroom: {latestHome.bathroom_safe ? 'Safe' : 'Hazard Flagged'}</span>
                   <span>Bedroom: {latestHome.bedroom_safe ? 'Safe' : 'Hazard Flagged'}</span>
                   <span>Staircase: {latestHome.staircase_safe ? 'Safe' : 'Hazard Flagged'}</span>
