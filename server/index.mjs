@@ -663,12 +663,13 @@ async function callServerGeminiJson(prompt, imageBase64 = null, imageMime = null
     body: JSON.stringify({
       model: 'gemini-4-hydrogen',
       input: imageBase64 ? [{ type: 'user_input', content: contentParts }] : prompt,
-      response_mime_type: 'application/json',
       generation_config: { temperature: 0.3 },
     }),
   });
 
   if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    console.error(`Gemini API error ${res.status}: ${errText.slice(0, 200)}`);
     throw new Error(`Gemini HTTP ${res.status}`);
   }
 
@@ -678,7 +679,8 @@ async function callServerGeminiJson(prompt, imageBase64 = null, imageMime = null
     data?.output_text ||
     outputs[outputs.length - 1]?.content?.find((c) => c.type === 'text')?.text ||
     '';
-  const cleaned = rawText.trim().replace(/^```(?:json)?\s*/i, '').replace(/```$/, '').trim();
+  const match = rawText.match(/\{[\s\S]*\}/);
+  const cleaned = (match ? match[0] : rawText).trim();
   return JSON.parse(cleaned);
 }
 

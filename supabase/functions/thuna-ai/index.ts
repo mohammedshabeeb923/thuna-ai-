@@ -38,7 +38,6 @@ serve(async (req) => {
       body: JSON.stringify({
         model: 'gemini-4-hydrogen',
         input: prompt,
-        response_mime_type: 'application/json',
         generation_config: { temperature: 0.3 },
       }),
     });
