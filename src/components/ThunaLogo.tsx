@@ -1,5 +1,3 @@
-import React from 'react';
-
 export function ThunaLogo({
   size = 40,
   inverted = false,
