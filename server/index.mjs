@@ -654,34 +654,75 @@ async function callServerGeminiJson(prompt, imageBase64 = null, imageMime = null
     contentParts.push({ type: 'image', data: imageBase64, mime_type: imageMime });
   }
 
-  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey,
-    },
-    body: JSON.stringify({
-      model: 'gemini-4-hydrogen',
-      input: imageBase64 ? [{ type: 'user_input', content: contentParts }] : prompt,
-      generation_config: { temperature: 0.3 },
-    }),
-  });
+  // Primary: Interactions API (gemini-4-hydrogen)
+  try {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify({
+        model: 'gemini-4-hydrogen',
+        input: imageBase64 ? [{ type: 'user_input', content: contentParts }] : prompt,
+        generation_config: { temperature: 0.3 },
+      }),
+    });
 
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    console.error(`Gemini API error ${res.status}: ${errText.slice(0, 200)}`);
-    throw new Error(`Gemini HTTP ${res.status}`);
+    if (res.ok) {
+      const data = await res.json();
+      const outputs = (data?.steps || []).filter((s) => s.type === 'model_output');
+      const rawText =
+        data?.output_text ||
+        outputs[outputs.length - 1]?.content?.find((c) => c.type === 'text')?.text ||
+        '';
+      const match = rawText.match(/\{[\s\S]*\}/);
+      const cleaned = (match ? match[0] : rawText).trim();
+      if (cleaned) {
+        return { parsed: JSON.parse(cleaned), provider: 'Gemini 4 Hydrogen (Secure Server API)' };
+      }
+    } else {
+      const errText = await res.text().catch(() => '');
+      console.error(`Interactions API ${res.status}: ${errText.slice(0, 180)}`);
+    }
+  } catch (err) {
+    console.error('Interactions API failed, trying generateContent fallback:', err?.message);
   }
 
-  const data = await res.json();
-  const outputs = (data?.steps || []).filter((s) => s.type === 'model_output');
-  const rawText =
-    data?.output_text ||
-    outputs[outputs.length - 1]?.content?.find((c) => c.type === 'text')?.text ||
-    '';
-  const match = rawText.match(/\{[\s\S]*\}/);
-  const cleaned = (match ? match[0] : rawText).trim();
-  return JSON.parse(cleaned);
+  // Secondary: generateContent (gemini-flash-latest) for standard AI Studio keys
+  const gcParts = [{ text: prompt }];
+  if (imageBase64 && imageMime) {
+    gcParts.push({ inline_data: { mime_type: imageMime, data: imageBase64 } });
+  }
+
+  const gcRes = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${encodeURIComponent(
+      apiKey
+    )}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: gcParts }],
+        generationConfig: {
+          temperature: 0.3,
+          responseMimeType: 'application/json',
+        },
+      }),
+    }
+  );
+
+  if (!gcRes.ok) {
+    const errText = await gcRes.text().catch(() => '');
+    console.error(`Gemini generateContent ${gcRes.status}: ${errText.slice(0, 180)}`);
+    throw new Error(`Gemini HTTP ${gcRes.status}`);
+  }
+
+  const gcData = await gcRes.json();
+  const gcText = gcData?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  const match = gcText.match(/\{[\s\S]*\}/);
+  const cleaned = (match ? match[0] : gcText).trim();
+  return { parsed: JSON.parse(cleaned), provider: 'Gemini Flash (Secure Server API)' };
 }
 
 function readJsonBody(req) {
@@ -922,7 +963,8 @@ Return JSON ONLY:
   "indicators": string[],
   "recommendedAction": string
 }`;
-        const aiResult = await callServerGeminiJson(prompt, imageBase64, imageMime);
+        const resObj = await callServerGeminiJson(prompt, imageBase64, imageMime);
+        const aiResult = resObj?.parsed;
         if (aiResult && typeof aiResult.riskScore === 'number') {
           analysis = {
             riskScore: Math.max(0, Math.min(100, Math.round(aiResult.riskScore))),
@@ -932,7 +974,7 @@ Return JSON ONLY:
             malayalamExplanation: aiResult.malayalamExplanation || '',
             indicators: Array.isArray(aiResult.indicators) ? aiResult.indicators : [],
             recommendedAction: aiResult.recommendedAction || 'Verify with family before paying.',
-            aiProvider: 'Gemini 4 Hydrogen (Secure Server API)',
+            aiProvider: resObj.provider,
           };
         }
       } catch {
@@ -941,6 +983,9 @@ Return JSON ONLY:
 
       if (!analysis) {
         analysis = analyzeScamRuleBased(rawContent, imageName);
+        if (process.env.GEMINI_API_KEY) {
+          analysis.aiProvider = 'Rule-Based Fallback (AI API temporarily unavailable)';
+        }
       }
 
       const id = uuid();
@@ -1025,7 +1070,8 @@ Return JSON ONLY:
   "suggestScamCheck": boolean,
   "suggestMedication": boolean
 }`;
-        const ai = await callServerGeminiJson(prompt);
+        const resObj = await callServerGeminiJson(prompt);
+        const ai = resObj?.parsed;
         if (ai && ai.replyMl) {
           reply = {
             replyMl: ai.replyMl,
@@ -1034,7 +1080,7 @@ Return JSON ONLY:
             suggestSos: Boolean(ai.suggestSos),
             suggestScamCheck: Boolean(ai.suggestScamCheck),
             suggestMedication: Boolean(ai.suggestMedication),
-            provider: 'Gemini 4 Hydrogen (Secure Server API)',
+            provider: resObj.provider,
           };
         }
       } catch {
@@ -1043,6 +1089,9 @@ Return JSON ONLY:
 
       if (!reply) {
         reply = companionRuleBased(message);
+        if (process.env.GEMINI_API_KEY) {
+          reply.provider = 'Rule-Based Fallback (AI API temporarily unavailable)';
+        }
       }
 
       return sendJson(res, 200, reply);

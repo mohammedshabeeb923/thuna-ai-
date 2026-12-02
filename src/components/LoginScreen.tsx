@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Shield, User, Users, Ambulance, ArrowRight, Loader2 } from 'lucide-react';
+import { User, Users, Ambulance, ArrowRight, Loader2 } from 'lucide-react';
+import { ThunaLogo } from '@/components/ThunaLogo';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -81,8 +82,8 @@ export function LoginScreen({
       <div className="mx-auto w-full max-w-4xl space-y-8">
         {/* Hero Brand */}
         <div className="text-center space-y-3">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0A0A0A] text-white">
-            <Shield className="h-6 w-6" />
+          <div className="mx-auto flex justify-center">
+            <ThunaLogo size={56} />
           </div>
           <div className="space-y-1">
             <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#0A0A0A] font-malayalam">

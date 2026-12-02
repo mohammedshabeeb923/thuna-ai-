@@ -519,12 +519,13 @@ export function SeniorApp({
         <Button
           size="sm"
           variant="default"
+          className="min-h-[44px] w-full sm:w-auto"
           onClick={() => {
             playChime('chime');
             setAssistOpen(true);
           }}
         >
-          <Power className="h-3.5 w-3.5" />
+          <Power className="h-4 w-4 shrink-0" />
           Hold Power Button (Pop-Up Assist)
         </Button>
       </div>
@@ -606,34 +607,43 @@ export function SeniorApp({
                 </p>
               </div>
 
-              <div className="flex flex-col items-start sm:items-end gap-2">
-                {activeIncident ? (
-                  <Badge variant="danger" className="text-sm px-3.5 py-1">
-                    Emergency Active ({activeIncident.status})
-                  </Badge>
-                ) : (
-                  <Badge variant="safe" className="text-sm px-3.5 py-1">
-                    <ShieldCheck className="h-4 w-4" />
-                    സുരക്ഷിതമാണ് • Safe
-                  </Badge>
-                )}
-                <Button size="sm" variant="outline" onClick={handleSafeCheckin}>
-                  <CheckCircle2 className="h-4 w-4" />
+              <div className="flex flex-col items-stretch sm:items-end gap-2.5 w-full sm:w-auto">
+                <div className="flex justify-start sm:justify-end">
+                  {activeIncident ? (
+                    <Badge variant="danger" className="text-sm px-3.5 py-1">
+                      Emergency Active ({activeIncident.status})
+                    </Badge>
+                  ) : (
+                    <Badge variant="safe" className="text-sm px-3.5 py-1">
+                      <ShieldCheck className="h-4 w-4" />
+                      സുരക്ഷിതമാണ് • Safe
+                    </Badge>
+                  )}
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="min-h-[44px] w-full sm:w-auto justify-center"
+                  onClick={handleSafeCheckin}
+                >
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
                   Tap Safe Check-In ({latestCheckin ? formatDateTime(latestCheckin.created_at) : 'Today'})
                 </Button>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 w-full sm:w-auto">
                   <Button
                     size="sm"
                     variant="secondary"
+                    className="min-h-[44px] h-auto py-2 whitespace-normal text-left sm:text-center w-full sm:w-auto"
                     disabled={wearableBusy}
                     onClick={() => handleWearableCheckin('demo')}
                   >
-                    <Watch className="h-3.5 w-3.5" />
-                    Wearable Check-In ({wearableStatus})
+                    <Watch className="h-4 w-4 shrink-0" />
+                    <span>Wearable Check-In ({wearableStatus})</span>
                   </Button>
                   <Button
                     size="sm"
                     variant="outline"
+                    className="min-h-[44px] w-full sm:w-auto"
                     disabled={wearableBusy}
                     onClick={() => handleWearableCheckin('ble')}
                   >
@@ -654,15 +664,15 @@ export function SeniorApp({
                 <p className="text-sm text-zinc-300">
                   Alerts Rahul (Dubai) and nearby Kudumbashree responders immediately.
                 </p>
-                <label className="inline-flex items-center gap-2 text-xs text-zinc-300 pt-1 cursor-pointer">
+                <label className="inline-flex items-center justify-center sm:justify-start gap-2 text-xs text-zinc-300 pt-1 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={shareLocation}
                     onChange={(e) => setShareLocation(e.target.checked)}
-                    className="rounded border-zinc-500"
+                    className="h-4 w-4 rounded border-zinc-500 shrink-0"
                   />
-                  <MapPin className="h-3.5 w-3.5" />
-                  Include GPS location only with my permission
+                  <MapPin className="h-3.5 w-3.5 shrink-0" />
+                  <span>Include GPS location with permission</span>
                 </label>
               </div>
 
@@ -853,6 +863,8 @@ export function SeniorApp({
                       type="button"
                       size="sm"
                       variant="outline"
+                      aria-label="Play Malayalam explanation"
+                      className="min-h-[44px] min-w-[44px]"
                       onClick={() =>
                         speakAssistantResponse(
                           latestFraud.malayalam_explanation,
@@ -1368,28 +1380,28 @@ export function SeniorApp({
             className="animate-enter w-full max-w-xl rounded-[28px] border border-zinc-200 bg-white text-[#0A0A0A] shadow-[0_24px_70px_rgba(0,0,0,0.3)] overflow-hidden flex flex-col"
           >
             {/* Top Handle & Gemini-style Sparkle Bar */}
-            <div className="px-5 pt-2.5 pb-3 border-b border-zinc-100">
+            <div className="px-4 sm:px-5 pt-2.5 pb-3 border-b border-zinc-100">
               <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-zinc-300" />
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <div
-                    className={`flex h-8 w-8 items-center justify-center rounded-full bg-[#0A0A0A] text-white ${
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0A0A0A] text-white ${
                       listening ? 'animate-pulse ring-4 ring-black/15' : ''
                     }`}
                   >
                     <Sparkles className="h-4 w-4" />
                   </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-[#0A0A0A] font-malayalam leading-tight">
-                      {listening ? 'കേൾക്കുന്നുണ്ട്... (Listening)' : 'THUNA • തുണ'}
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-[#0A0A0A] font-malayalam leading-tight truncate">
+                      {listening ? 'കേൾക്കുന്നു... (Listening)' : 'THUNA • തുണ'}
                     </h3>
-                    <p className="text-[11px] text-zinc-500">
-                      Default Voice Assistant • Screen &amp; Scam Aware
+                    <p className="text-[11px] text-zinc-500 truncate">
+                      Screen &amp; Scam Voice Assistant
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => {
@@ -1399,9 +1411,9 @@ export function SeniorApp({
                         'Safe check-in sent to Rahul.'
                       );
                     }}
-                    className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                    className="inline-flex min-h-[40px] items-center gap-1 whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
                   >
-                    <CheckCircle2 className="h-3 w-3" />
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                     Check-In
                   </button>
                   <button
@@ -1411,15 +1423,15 @@ export function SeniorApp({
                       setAssistOpen(false);
                       handleTriggerSos('sos', 'Triggered SOS from Power-Button Assistant Overlay');
                     }}
-                    className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-700 disabled:opacity-50 cursor-pointer"
+                    className="inline-flex min-h-[40px] items-center gap-1 whitespace-nowrap rounded-full bg-red-600 px-3 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50 cursor-pointer"
                   >
-                    <AlertOctagon className="h-3 w-3" />
+                    <AlertOctagon className="h-3.5 w-3.5 shrink-0" />
                     SOS
                   </button>
                   <button
                     type="button"
                     onClick={() => setAssistOpen(false)}
-                    className="rounded-full p-1.5 text-zinc-500 hover:bg-zinc-100 cursor-pointer"
+                    className="flex h-10 w-10 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-100 cursor-pointer"
                     aria-label="Close Digital Assistant"
                   >
                     <X className="h-4 w-4" />
@@ -1429,23 +1441,26 @@ export function SeniorApp({
             </div>
 
             {/* Minimal Conversational Stream */}
-            <div className="px-5 py-4 space-y-2.5 max-h-[38vh] overflow-y-auto">
+            <div className="px-4 sm:px-5 py-3.5 space-y-2.5 max-h-[42vh] overflow-y-auto">
               {chatHistory.slice(-3).map((item) => (
                 <div
                   key={item.id}
                   className={`rounded-2xl px-4 py-3 ${
                     item.role === 'user'
-                      ? 'ml-10 bg-[#0A0A0A] text-white'
-                      : 'mr-4 bg-zinc-100 text-[#0A0A0A]'
+                      ? 'ml-8 bg-[#0A0A0A] text-white'
+                      : 'mr-2 bg-zinc-100 text-[#0A0A0A]'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div>
+                    <div className="min-w-0">
                       <p className="text-base sm:text-lg font-bold font-malayalam leading-snug">
                         {item.text}
                       </p>
                       {item.reply?.replyEn && (
                         <p className="text-xs text-zinc-600 mt-1">{item.reply.replyEn}</p>
+                      )}
+                      {item.reply?.provider && (
+                        <p className="text-[10px] text-zinc-400 mt-1">{item.reply.provider}</p>
                       )}
                     </div>
                     {item.role === 'assistant' && item.reply && (
@@ -1454,7 +1469,8 @@ export function SeniorApp({
                         onClick={() =>
                           speakAssistantResponse(item.reply!.replyMl, item.reply!.replyEn)
                         }
-                        className="shrink-0 rounded-full p-1.5 text-zinc-700 hover:bg-zinc-200 cursor-pointer"
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-700 hover:bg-zinc-200 cursor-pointer"
+                        aria-label="Replay voice"
                         title="Replay voice"
                       >
                         <Volume2 className="h-4 w-4" />
@@ -1467,6 +1483,7 @@ export function SeniorApp({
                       <Button
                         size="sm"
                         variant="danger"
+                        className="min-h-[44px]"
                         onClick={() => {
                           setAssistOpen(false);
                           handleTriggerSos('sos', 'Confirmed SOS from Assistant Suggestion');
@@ -1490,7 +1507,7 @@ export function SeniorApp({
 
             {/* Bottom Gemini Pill Input & Mic Bar */}
             <div className="px-4 pb-4 pt-2 space-y-2.5 bg-white">
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-nowrap gap-1.5 overflow-x-auto pb-0.5">
                 {[
                   'എനിക്ക് സുഖമാണ്',
                   'KSEB message fake aano?',
@@ -1500,7 +1517,7 @@ export function SeniorApp({
                     key={q}
                     type="button"
                     onClick={() => handleSendChat(q)}
-                    className="rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-medium text-zinc-800 hover:border-black transition cursor-pointer"
+                    className="shrink-0 min-h-[36px] rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-800 hover:border-black transition cursor-pointer"
                   >
                     {q}
                   </button>
@@ -1518,14 +1535,14 @@ export function SeniorApp({
                   type="text"
                   value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}
-                  placeholder="Ask THUNA (Malayalam, English, Manglish)..."
-                  className="flex-1 bg-transparent text-sm text-[#0A0A0A] placeholder:text-zinc-500 focus:outline-none"
+                  placeholder="Ask THUNA in Malayalam or English..."
+                  className="min-w-0 flex-1 bg-transparent text-sm text-[#0A0A0A] placeholder:text-zinc-500 focus:outline-none"
                 />
                 {chatInput.trim() && (
                   <button
                     type="submit"
                     disabled={chatBusy}
-                    className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-200 text-[#0A0A0A] hover:bg-zinc-300 cursor-pointer"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-zinc-200 text-[#0A0A0A] hover:bg-zinc-300 cursor-pointer"
                     aria-label="Send message"
                   >
                     {chatBusy ? (
@@ -1538,7 +1555,7 @@ export function SeniorApp({
                 <button
                   type="button"
                   onClick={handleVoiceMic}
-                  className={`flex h-10 w-10 items-center justify-center rounded-full transition cursor-pointer ${
+                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition cursor-pointer ${
                     listening
                       ? 'bg-red-600 text-white animate-pulse'
                       : 'bg-[#0A0A0A] text-white hover:bg-zinc-800'

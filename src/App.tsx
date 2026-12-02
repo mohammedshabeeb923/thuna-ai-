@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Shield,
   LogOut,
   RotateCcw,
   RefreshCw,
@@ -9,6 +8,7 @@ import {
   Loader2,
   X,
 } from 'lucide-react';
+import { ThunaLogo } from '@/components/ThunaLogo';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -135,12 +135,10 @@ export default function App() {
   return (
     <div className="min-h-screen bg-white text-[#0A0A0A] flex flex-col">
       {/* Crisp Monochrome Header */}
-      <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto max-w-6xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0A0A0A] text-white">
-              <Shield className="h-4 w-4" />
-            </div>
+      <header className="sm:sticky sm:top-0 z-40 border-b border-zinc-200 bg-white/95 backdrop-blur">
+        <div className="mx-auto max-w-6xl px-4 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5">
+            <ThunaLogo size={36} className="shrink-0" />
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-base font-extrabold tracking-tight font-malayalam">
@@ -151,22 +149,22 @@ export default function App() {
                 </Badge>
               </div>
               <p className="text-xs text-zinc-500">
-                Signed in as {currentUser?.full_name} •{' '}
+                {currentUser?.full_name} •{' '}
                 {snapshot?.backendMode === 'supabase' ? 'Supabase Live' : 'SQLite Persistent Mode'}
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={refreshData}>
+            <Button variant="outline" size="sm" className="min-h-[40px]" onClick={refreshData}>
               <RefreshCw className="h-3.5 w-3.5" />
               Sync
             </Button>
-            <Button variant="outline" size="sm" onClick={() => setResetModalOpen(true)}>
+            <Button variant="outline" size="sm" className="min-h-[40px]" onClick={() => setResetModalOpen(true)}>
               <RotateCcw className="h-3.5 w-3.5" />
               Admin Reset
             </Button>
-            <Button variant="default" size="sm" onClick={handleLogout}>
+            <Button variant="default" size="sm" className="min-h-[40px]" onClick={handleLogout}>
               <LogOut className="h-3.5 w-3.5" />
               Switch Account
             </Button>

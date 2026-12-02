@@ -28,7 +28,7 @@ export function FamilyDashboard({ snapshot }: { snapshot: ThunaWorkspaceSnapshot
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-            Family Monitoring • {snapshot.familyProfile.full_name} ({snapshot.familyProfile.location_label})
+            Family Monitoring • {snapshot.familyProfile.full_name} • Dubai Marina, UAE
           </p>
           <h1 className="text-2xl font-extrabold tracking-tight text-[#0A0A0A]">
             {snapshot.seniorProfile.full_name} — {snapshot.seniorProfile.location_label}
@@ -222,6 +222,12 @@ export function FamilyDashboard({ snapshot }: { snapshot: ThunaWorkspaceSnapshot
             <CardDescription>Latest prevention findings and recommendations</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            {!latestFall && !latestHome && (
+              <div className="rounded-xl border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500">
+                No fall-risk or home safety assessments submitted yet.
+              </div>
+            )}
+
             {latestFall ? (
               <div className="rounded-xl border border-zinc-200 p-4 space-y-2">
                 <div className="flex items-center justify-between">
@@ -274,19 +280,25 @@ export function FamilyDashboard({ snapshot }: { snapshot: ThunaWorkspaceSnapshot
               Recent Activity &amp; In-App Notifications
             </CardTitle>
             <CardDescription>
-              All hackathon alerts are in-app demo notifications stored in the database
+              Real-time in-app notifications persisted in the database
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2.5 max-h-[320px] overflow-y-auto pr-1">
-            {snapshot.notifications.map((n) => (
-              <div key={n.id} className="rounded-xl border border-zinc-200 px-3.5 py-2.5 space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[#0A0A0A]">{n.title}</span>
-                  <span className="text-[11px] text-zinc-500">{formatDateTime(n.created_at)}</span>
-                </div>
-                <p className="text-xs text-zinc-600">{n.body}</p>
+            {snapshot.notifications.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500">
+                No notifications logged yet.
               </div>
-            ))}
+            ) : (
+              snapshot.notifications.map((n) => (
+                <div key={n.id} className="rounded-xl border border-zinc-200 px-3.5 py-2.5 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#0A0A0A]">{n.title}</span>
+                    <span className="text-[11px] text-zinc-500">{formatDateTime(n.created_at)}</span>
+                  </div>
+                  <p className="text-xs text-zinc-600">{n.body}</p>
+                </div>
+              ))
+            )}
           </CardContent>
         </Card>
       </div>

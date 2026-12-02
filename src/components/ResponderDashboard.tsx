@@ -83,6 +83,7 @@ export function ResponderDashboard({
 
           <Button
             variant={responder.responder_available ? 'outline' : 'default'}
+            className="min-h-[44px]"
             disabled={availBusy}
             onClick={handleToggleAvailability}
           >
