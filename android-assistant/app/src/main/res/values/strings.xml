@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">THUNA AI</string>
+    <!-- Replace with your Render URL before building, or enter it in the app on first launch -->
+    <string name="thuna_app_url">https://YOUR-RENDER-URL.onrender.com/?assist=1</string>
+</resources>
