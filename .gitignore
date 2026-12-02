@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env
+.env.local
+server/*.db
+server/*.db-journal
+*.log
+.DS_Store

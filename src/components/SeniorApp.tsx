@@ -1,0 +1,1557 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AlertOctagon,
+  MessageSquare,
+  ShieldAlert,
+  Activity,
+  Pill,
+  PhoneCall,
+  CheckCircle2,
+  ArrowLeft,
+  Mic,
+  MicOff,
+  Volume2,
+  Upload,
+  Send,
+  Loader2,
+  Bell,
+  Clock,
+  ShieldCheck,
+  MapPin,
+  Power,
+  Watch,
+  X,
+  Sparkles,
+} from 'lucide-react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Input, Textarea } from '@/components/ui/input';
+import { IncidentTimeline, formatDateTime } from '@/components/IncidentTimeline';
+import type { CompanionReply, FraudReport, ThunaWorkspaceSnapshot } from '@/types/thuna';
+import {
+  addMedicationSchedule,
+  analyzeScamSubmission,
+  askMalayalamCompanion,
+  logMedicationAction,
+  notifyFamilyAboutFraud,
+  recordDailyCheckin,
+  submitFallAssessment,
+  submitHomeSafetyAssessment,
+  triggerEmergencyIncident,
+  updateEmergencyStatus,
+} from '@/services/thunaApi';
+import {
+  connectWearableBleSensor,
+  isSpeechRecognitionAvailable,
+  playChime,
+  speakAssistantResponse,
+  startVoiceRecognition,
+  triggerBrowserMedicationNotification,
+} from '@/services/browserSpeech';
+
+type SeniorTab = 'home' | 'companion' | 'shield' | 'fall' | 'medications' | 'call';
+
+interface ChatTurn {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  reply?: CompanionReply;
+}
+
+export function SeniorApp({
+  snapshot,
+  onSnapshotUpdate,
+  onNotify,
+}: {
+  snapshot: ThunaWorkspaceSnapshot;
+  onSnapshotUpdate: (next: ThunaWorkspaceSnapshot) => void;
+  onNotify: (msg: string, isError?: boolean) => void;
+}) {
+  const [tab, setTab] = useState<SeniorTab>('home');
+
+  // SOS & Location
+  const [sosBusy, setSosBusy] = useState(false);
+  const [shareLocation, setShareLocation] = useState(true);
+
+  // Financial Shield
+  const [scamText, setScamText] = useState('');
+  const [scamImage, setScamImage] = useState<{ base64: string; mime: string; name: string } | null>(null);
+  const [scamLoading, setScamLoading] = useState(false);
+  const [latestFraud, setLatestFraud] = useState<FraudReport | null>(snapshot.fraudReports[0] || null);
+  const [notifyBusy, setNotifyBusy] = useState(false);
+
+  // Malayalam AI Companion
+  const [chatInput, setChatInput] = useState('');
+  const [chatBusy, setChatBusy] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [recHandle, setRecHandle] = useState<{ stop: () => void } | null>(null);
+  const [speechNotice, setSpeechNotice] = useState('');
+  const [chatHistory, setChatHistory] = useState<ChatTurn[]>([
+    {
+      id: 'init',
+      role: 'assistant',
+      text: 'നമസ്കാരം ലക്ഷ്മി അമ്മേ! ഞാൻ തുണയാണ്. മലയാളത്തിലോ ഇംഗ്ലീഷിലോ മംഗ്ലീഷിലോ ചോദിക്കാം.',
+      reply: {
+        replyMl: 'നമസ്കാരം ലക്ഷ്മി അമ്മേ! ഞാൻ തുണയാണ്. മലയാളത്തിലോ ഇംഗ്ലീഷിലോ മംഗ്ലീഷിലോ ചോദിക്കാം.',
+        replyEn: 'Hello Lakshmi Amma! I am Thuna. Ask in Malayalam, English, or Manglish anytime.',
+        intent: 'general',
+        suggestSos: false,
+        suggestScamCheck: false,
+        suggestMedication: false,
+        provider: 'THUNA Assistant',
+      },
+    },
+  ]);
+
+  // Fall Prevention & Simulated Fall Sensor
+  const [fallTab, setFallTab] = useState<'sensor' | 'prevention'>('sensor');
+  const [fallDelaySec, setFallDelaySec] = useState(10);
+  const [fallCountdown, setFallCountdown] = useState<number | null>(null);
+  const [prevFalls, setPrevFalls] = useState(false);
+  const [balanceProb, setBalanceProb] = useState(true);
+  const [walkDiff, setWalkDiff] = useState(false);
+  const [dizziness, setDizziness] = useState(false);
+  const [visionProb, setVisionProb] = useState(true);
+  const [bathSafe, setBathSafe] = useState(false);
+  const [bedSafe, setBedSafe] = useState(true);
+  const [stairSafe, setStairSafe] = useState(true);
+  const [kitchenSafe, setKitchenSafe] = useState(true);
+  const [savingAssessment, setSavingAssessment] = useState(false);
+
+  // Medication Reminders
+  const [medName, setMedName] = useState('');
+  const [medDosage, setMedDosage] = useState('');
+  const [medTime, setMedTime] = useState('14:00');
+  const [medBusy, setMedBusy] = useState(false);
+
+  // Power-Button Digital Assistant Pop-Over, Phone Accelerometer Fall Detection & Wearable Check-In
+  const [assistOpen, setAssistOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.location.search.includes('assist=1') : false
+  );
+  const [phoneMotionArmed, setPhoneMotionArmed] = useState(false);
+  const [liveGForce, setLiveGForce] = useState('1.00');
+  const [tapAnywhereArmed, setTapAnywhereArmed] = useState(false);
+  const [wearableStatus, setWearableStatus] = useState<string>('Demo Smart Band • 74 BPM');
+  const [wearableBusy, setWearableBusy] = useState(false);
+
+  const activeIncident = snapshot.incidents.find((inc) =>
+    ['active', 'accepted', 'responding', 'arrived'].includes(inc.status)
+  );
+  const latestCheckin = snapshot.checkins[0];
+
+  // Power-Button Assist shortcut (Alt + A)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        playChime('chime');
+        setAssistOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Real Phone Accelerometer Fall Detection (DeviceMotionEvent)
+  useEffect(() => {
+    if (!phoneMotionArmed || typeof window === 'undefined') return undefined;
+    let freeFallSeenAt = 0;
+
+    const handleMotion = (event: DeviceMotionEvent) => {
+      const acc = event.accelerationIncludingGravity;
+      if (!acc || acc.x === null || acc.y === null || acc.z === null) return;
+      const magMs2 = Math.sqrt(acc.x * acc.x + acc.y * acc.y + acc.z * acc.z);
+      const g = magMs2 / 9.81;
+      setLiveGForce(g.toFixed(2));
+
+      const now = Date.now();
+      if (g < 0.35) {
+        freeFallSeenAt = now;
+      }
+      if (g > 2.6 || (freeFallSeenAt && now - freeFallSeenAt < 1200 && g > 1.8)) {
+        freeFallSeenAt = 0;
+        setPhoneMotionArmed(false);
+        setFallCountdown((prev) => (prev === null ? fallDelaySec : prev));
+        onNotify('Phone accelerometer detected a sudden drop/impact!');
+      }
+    };
+
+    window.addEventListener('devicemotion', handleMotion);
+    return () => window.removeEventListener('devicemotion', handleMotion);
+  }, [phoneMotionArmed, fallDelaySec, onNotify]);
+
+  // Countdown for Demo Fall Sensor -> Escalates to SOS if unanswered
+  useEffect(() => {
+    if (fallCountdown === null) return undefined;
+    if (fallCountdown <= 0) {
+      setFallCountdown(null);
+      handleTriggerSos('fall_unanswered', 'Unanswered simulated fall alert escalated to Emergency SOS', true);
+      return undefined;
+    }
+    const timer = setTimeout(() => setFallCountdown((c) => (c !== null ? c - 1 : null)), 1000);
+    return () => clearTimeout(timer);
+  }, [fallCountdown]);
+
+  async function captureOptionalLocation(): Promise<{
+    latitude: number | null;
+    longitude: number | null;
+    locationNote: string;
+  }> {
+    if (!shareLocation || typeof navigator === 'undefined' || !navigator.geolocation) {
+      return {
+        latitude: null,
+        longitude: null,
+        locationNote: snapshot.seniorProfile.location_label,
+      };
+    }
+    return new Promise((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) =>
+          resolve({
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            locationNote: `${snapshot.seniorProfile.location_label} (GPS shared with permission)`,
+          }),
+        () =>
+          resolve({
+            latitude: snapshot.seniorProfile.latitude,
+            longitude: snapshot.seniorProfile.longitude,
+            locationNote: `${snapshot.seniorProfile.location_label} (Saved home location)`,
+          }),
+        { timeout: 2500 }
+      );
+    });
+  }
+
+  async function handleTriggerSos(
+    incidentType: 'sos' | 'fall_unanswered' = 'sos',
+    summary = 'Lakshmi Amma pressed Emergency SOS',
+    isDemoSimulated = false
+  ) {
+    if (sosBusy) return;
+    setSosBusy(true);
+    try {
+      const loc = await captureOptionalLocation();
+      const res = await triggerEmergencyIncident({
+        incidentType,
+        summary,
+        latitude: loc.latitude,
+        longitude: loc.longitude,
+        locationNote: loc.locationNote,
+        isDemoSimulated,
+      });
+      if (res.duplicatePrevented) {
+        onNotify('An active emergency alert is already open.');
+      } else if (res.snapshot) {
+        onSnapshotUpdate(res.snapshot);
+        onNotify('Emergency SOS sent to Family & Community Responders (in-app demo alert).');
+      }
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to send SOS', true);
+    } finally {
+      setSosBusy(false);
+    }
+  }
+
+  async function handleCancelSos() {
+    if (!activeIncident) return;
+    setSosBusy(true);
+    try {
+      const res = await updateEmergencyStatus(activeIncident.id, {
+        status: 'cancelled',
+        actorRole: 'senior',
+        actorId: snapshot.seniorProfile.id,
+        actorName: snapshot.seniorProfile.full_name,
+        note: 'False alarm cancelled by Lakshmi Amma',
+      });
+      onSnapshotUpdate(res.snapshot);
+      onNotify('False alarm cancelled.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to cancel alert', true);
+    } finally {
+      setSosBusy(false);
+    }
+  }
+
+  async function handleSafeCheckin() {
+    try {
+      const res = await recordDailyCheckin({
+        status: 'safe',
+        channel: 'Senior Home Button',
+        note: 'Confirmed safe ("സുഖമാണ്")',
+      });
+      onSnapshotUpdate(res.snapshot);
+      onNotify('Safe check-in saved and shared with Rahul.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Check-in failed', true);
+    }
+  }
+
+  function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      const base64 = dataUrl.split(',')[1] || '';
+      setScamImage({ base64, mime: file.type || 'image/png', name: file.name });
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function handleAnalyzeScam(e: React.FormEvent) {
+    e.preventDefault();
+    if (!scamText.trim() && !scamImage) return;
+    setScamLoading(true);
+    try {
+      const res = await analyzeScamSubmission({
+        inputType: scamImage ? 'image' : 'text',
+        rawContent: scamText.trim(),
+        imageBase64: scamImage?.base64 || null,
+        imageMime: scamImage?.mime || null,
+        imageName: scamImage?.name || null,
+      });
+      setLatestFraud(res.report);
+      onSnapshotUpdate(res.snapshot);
+      onNotify(`Scam analysis complete: ${res.report.risk_level} (${res.report.risk_score}/100)`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Analysis failed', true);
+    } finally {
+      setScamLoading(false);
+    }
+  }
+
+  async function handleNotifyFamilyFraud() {
+    if (!latestFraud) return;
+    setNotifyBusy(true);
+    try {
+      const res = await notifyFamilyAboutFraud(latestFraud.id);
+      onSnapshotUpdate(res.snapshot);
+      setLatestFraud((prev) => (prev ? { ...prev, notified_family: true } : prev));
+      onNotify('Family notified of this suspicious message (in-app alert persisted).');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Notification failed', true);
+    } finally {
+      setNotifyBusy(false);
+    }
+  }
+
+  async function handleSendChat(textOverride?: string) {
+    const msg = (textOverride ?? chatInput).trim();
+    if (!msg || chatBusy) return;
+    if (!textOverride) setChatInput('');
+    setSpeechNotice('');
+
+    setChatHistory((prev) => [...prev, { id: `u-${Date.now()}`, role: 'user', text: msg }]);
+    setChatBusy(true);
+    try {
+      const reply = await askMalayalamCompanion({ message: msg });
+      setChatHistory((prev) => [
+        ...prev,
+        { id: `a-${Date.now()}`, role: 'assistant', text: reply.replyMl, reply },
+      ]);
+      const spoken = await speakAssistantResponse(reply.replyMl, reply.replyEn);
+      if (spoken.spokeEnglishFallback) {
+        setSpeechNotice(
+          'Spoke English audio aloud (Windows desktop lacks a Malayalam voice pack; add server GEMINI_API_KEY for native Malayalam TTS or run on Android).'
+        );
+      }
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Assistant error', true);
+    } finally {
+      setChatBusy(false);
+    }
+  }
+
+  async function handleArmPhoneAccelerometer() {
+    if (phoneMotionArmed) {
+      setPhoneMotionArmed(false);
+      return;
+    }
+    const dm = DeviceMotionEvent as unknown as { requestPermission?: () => Promise<string> };
+    if (typeof dm?.requestPermission === 'function') {
+      try {
+        const perm = await dm.requestPermission();
+        if (perm !== 'granted') {
+          onNotify('Motion sensor permission denied by device.', true);
+          return;
+        }
+      } catch {
+        onNotify('Could not request motion sensor permission.', true);
+        return;
+      }
+    }
+    setPhoneMotionArmed(true);
+    onNotify('Phone fall accelerometer armed! Drop/shake detection active.');
+  }
+
+  async function handleWearableCheckin(mode: 'ble' | 'demo') {
+    setWearableBusy(true);
+    try {
+      let note = 'Wearable band check-in • 74 BPM • Normal';
+      if (mode === 'ble') {
+        const ble = await connectWearableBleSensor();
+        setWearableStatus(`${ble.deviceName} • ${ble.heartRateBpm} BPM`);
+        note = `${ble.deviceName} BLE check-in • ${ble.heartRateBpm} BPM • Normal`;
+      } else {
+        setWearableStatus('Demo Smart Band • 74 BPM (Synced)');
+      }
+      const res = await recordDailyCheckin({
+        status: 'safe',
+        channel: 'wearable_sensor',
+        note,
+      });
+      onSnapshotUpdate(res.snapshot);
+      playChime('chime');
+      onNotify(`Wearable check-in saved (${note}). Family notified.`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Wearable check-in failed', true);
+    } finally {
+      setWearableBusy(false);
+    }
+  }
+
+  function handleVoiceMic() {
+    if (listening && recHandle) {
+      recHandle.stop();
+      setListening(false);
+      return;
+    }
+    if (!isSpeechRecognitionAvailable()) {
+      setSpeechNotice('Voice input is not supported in this browser; please type below.');
+      return;
+    }
+    setSpeechNotice('');
+    setListening(true);
+    const handle = startVoiceRecognition({
+      lang: 'ml-IN',
+      onResult: (transcript, isFinal) => {
+        setChatInput(transcript);
+        if (isFinal && transcript) {
+          setListening(false);
+          handleSendChat(transcript);
+        }
+      },
+      onError: (msg) => {
+        setListening(false);
+        setSpeechNotice(`Voice input unavailable (${msg}). You can type in Malayalam, English, or Manglish.`);
+      },
+      onEnd: () => setListening(false),
+    });
+    setRecHandle(handle);
+  }
+
+  async function handleSaveAssessments() {
+    setSavingAssessment(true);
+    try {
+      await submitFallAssessment({
+        previousFalls: prevFalls,
+        balanceProblems: balanceProb,
+        walkingDifficulties: walkDiff,
+        dizziness,
+        visionProblems: visionProb,
+      });
+      const res = await submitHomeSafetyAssessment({
+        bathroomSafe: bathSafe,
+        bedroomSafe: bedSafe,
+        staircaseSafe: stairSafe,
+        kitchenSafe: kitchenSafe,
+      });
+      onSnapshotUpdate(res.snapshot);
+      onNotify('Fall-risk and home safety assessments saved to database.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to save assessment', true);
+    } finally {
+      setSavingAssessment(false);
+    }
+  }
+
+  async function handleAddMedication(e: React.FormEvent) {
+    e.preventDefault();
+    if (!medName.trim() || !medDosage.trim()) return;
+    setMedBusy(true);
+    try {
+      const res = await addMedicationSchedule({
+        name: medName.trim(),
+        dosage: medDosage.trim(),
+        reminderTime: medTime,
+      });
+      onSnapshotUpdate(res.snapshot);
+      setMedName('');
+      setMedDosage('');
+      onNotify('Medication schedule saved.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to add medication', true);
+    } finally {
+      setMedBusy(false);
+    }
+  }
+
+  async function handleMedAction(scheduleId: string, status: 'taken' | 'skipped' | 'snoozed') {
+    setMedBusy(true);
+    try {
+      const res = await logMedicationAction(scheduleId, { status });
+      onSnapshotUpdate(res.snapshot);
+      onNotify(`Medication marked as ${status}.`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to log medication', true);
+    } finally {
+      setMedBusy(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-6">
+      {/* Power-Button Digital Assistant Trigger + Back Nav */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {tab !== 'home' ? (
+          <Button variant="outline" size="sm" onClick={() => setTab('home')}>
+            <ArrowLeft className="h-4 w-4" />
+            Back to Senior Home
+          </Button>
+        ) : (
+          <span className="text-xs font-medium text-zinc-500">
+            Hold Power Button (or press Alt+A) anytime to pop up Thuna Assistant
+          </span>
+        )}
+
+        <Button
+          size="sm"
+          variant="default"
+          onClick={() => {
+            playChime('chime');
+            setAssistOpen(true);
+          }}
+        >
+          <Power className="h-3.5 w-3.5" />
+          Hold Power Button (Pop-Up Assist)
+        </Button>
+      </div>
+
+      {/* Active Emergency Banner (Always Visible Across Senior Tabs) */}
+      {activeIncident && (
+        <div className="animate-enter rounded-2xl border-2 border-red-600 bg-red-50 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <Badge variant="danger">EMERGENCY ACTIVE • {activeIncident.status.toUpperCase()}</Badge>
+              <h2 className="mt-1.5 text-xl font-bold text-red-900 font-malayalam">
+                സഹായ സന്ദേശം അയച്ചിട്ടുണ്ട് • Help Is On The Way
+              </h2>
+              <p className="text-sm text-red-800">{activeIncident.summary}</p>
+            </div>
+            <Button variant="outline" onClick={handleCancelSos} disabled={sosBusy}>
+              Cancel False Alarm
+            </Button>
+          </div>
+          <IncidentTimeline incident={activeIncident} />
+        </div>
+      )}
+
+      {/* Simulated Fall Alert Modal / Banner */}
+      {fallCountdown !== null && (
+        <div className="animate-enter rounded-2xl border-2 border-amber-500 bg-amber-50 p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <Badge variant="warning">DEMO SENSOR • POTENTIAL FALL DETECTED</Badge>
+              <h2 className="mt-2 text-2xl font-extrabold text-[#0A0A0A] font-malayalam">
+                അമ്മേ, വീണോ? Are you okay?
+              </h2>
+              <p className="text-sm text-zinc-700 mt-1">
+                Escalating to Emergency SOS in <strong>{fallCountdown} seconds</strong> unless you confirm you are okay.
+              </p>
+            </div>
+            <div className="text-4xl font-black text-amber-900 tabular-nums">{fallCountdown}s</div>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <Button
+              size="lg"
+              variant="safe"
+              onClick={() => {
+                setFallCountdown(null);
+                onNotify('Confirmed safe — simulated fall alert cancelled.');
+              }}
+            >
+              I Am Okay (Cancel Alert)
+            </Button>
+            <Button
+              size="lg"
+              variant="danger"
+              onClick={() => {
+                setFallCountdown(null);
+                handleTriggerSos('fall_unanswered', 'Senior requested immediate SOS after simulated fall', true);
+              }}
+            >
+              Send SOS Now
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 1: SENIOR CITIZEN HOME */}
+      {tab === 'home' && (
+        <div className="space-y-6">
+          {/* Greeting + Safety Status */}
+          <Card className="border-zinc-200">
+            <CardContent className="p-6 flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-zinc-500">
+                  {snapshot.seniorProfile.location_label}
+                </p>
+                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0A0A0A] font-malayalam">
+                  നമസ്കാരം, {snapshot.seniorProfile.malayalam_name || snapshot.seniorProfile.full_name}
+                </h1>
+                <p className="text-base text-zinc-600">
+                  Hello {snapshot.seniorProfile.full_name} • Everything is monitored for your safety.
+                </p>
+              </div>
+
+              <div className="flex flex-col items-start sm:items-end gap-2">
+                {activeIncident ? (
+                  <Badge variant="danger" className="text-sm px-3.5 py-1">
+                    Emergency Active ({activeIncident.status})
+                  </Badge>
+                ) : (
+                  <Badge variant="safe" className="text-sm px-3.5 py-1">
+                    <ShieldCheck className="h-4 w-4" />
+                    സുരക്ഷിതമാണ് • Safe
+                  </Badge>
+                )}
+                <Button size="sm" variant="outline" onClick={handleSafeCheckin}>
+                  <CheckCircle2 className="h-4 w-4" />
+                  Tap Safe Check-In ({latestCheckin ? formatDateTime(latestCheckin.created_at) : 'Today'})
+                </Button>
+                <div className="flex flex-wrap gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={wearableBusy}
+                    onClick={() => handleWearableCheckin('demo')}
+                  >
+                    <Watch className="h-3.5 w-3.5" />
+                    Wearable Check-In ({wearableStatus})
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={wearableBusy}
+                    onClick={() => handleWearableCheckin('ble')}
+                  >
+                    Pair BLE Sensor
+                  </Button>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Large SOS Action */}
+          <Card className="border-2 border-[#0A0A0A] bg-[#0A0A0A] text-white">
+            <CardContent className="p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div className="space-y-1 text-center sm:text-left">
+                <h2 className="text-2xl font-extrabold font-malayalam">
+                  അടിയന്തര സഹായം (Emergency SOS)
+                </h2>
+                <p className="text-sm text-zinc-300">
+                  Alerts Rahul (Dubai) and nearby Kudumbashree responders immediately.
+                </p>
+                <label className="inline-flex items-center gap-2 text-xs text-zinc-300 pt-1 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={shareLocation}
+                    onChange={(e) => setShareLocation(e.target.checked)}
+                    className="rounded border-zinc-500"
+                  />
+                  <MapPin className="h-3.5 w-3.5" />
+                  Include GPS location only with my permission
+                </label>
+              </div>
+
+              <Button
+                size="xl"
+                variant="danger"
+                disabled={sosBusy || Boolean(activeIncident)}
+                onClick={() => handleTriggerSos('sos')}
+                className="w-full sm:w-auto min-w-[210px] text-lg font-extrabold"
+              >
+                {sosBusy ? (
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                ) : (
+                  <AlertOctagon className="h-6 w-6" />
+                )}
+                {activeIncident ? 'SOS ACTIVE' : 'PRESS FOR SOS'}
+              </Button>
+            </CardContent>
+          </Card>
+
+          {/* 5 Primary Senior Feature Tiles */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <button
+              type="button"
+              onClick={() => setTab('companion')}
+              className="rounded-2xl border border-zinc-200 bg-white p-6 text-left hover:border-black transition-all cursor-pointer space-y-2"
+            >
+              <MessageSquare className="h-7 w-7 text-[#0A0A0A]" />
+              <div className="text-xl font-bold text-[#0A0A0A] font-malayalam">തുണയോട് സംസാരിക്കൂ</div>
+              <div className="text-base font-semibold text-zinc-800">Talk to Thuna</div>
+              <p className="text-xs text-zinc-500">Malayalam, English &amp; Manglish voice assistant</p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTab('shield')}
+              className="rounded-2xl border border-zinc-200 bg-white p-6 text-left hover:border-black transition-all cursor-pointer space-y-2"
+            >
+              <ShieldAlert className="h-7 w-7 text-[#0A0A0A]" />
+              <div className="text-xl font-bold text-[#0A0A0A] font-malayalam">വ്യാജ സന്ദേശം പരിശോധിക്കൂ</div>
+              <div className="text-base font-semibold text-zinc-800">Check Suspicious Message</div>
+              <p className="text-xs text-zinc-500">Paste SMS or upload screenshot for AI scam check</p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTab('fall')}
+              className="rounded-2xl border border-zinc-200 bg-white p-6 text-left hover:border-black transition-all cursor-pointer space-y-2"
+            >
+              <Activity className="h-7 w-7 text-[#0A0A0A]" />
+              <div className="text-xl font-bold text-[#0A0A0A] font-malayalam">വീഴ്ച സുരക്ഷ</div>
+              <div className="text-base font-semibold text-zinc-800">Fall Safety</div>
+              <p className="text-xs text-zinc-500">Prevention checklist &amp; demo fall sensor</p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTab('medications')}
+              className="rounded-2xl border border-zinc-200 bg-white p-6 text-left hover:border-black transition-all cursor-pointer space-y-2"
+            >
+              <Pill className="h-7 w-7 text-[#0A0A0A]" />
+              <div className="text-xl font-bold text-[#0A0A0A] font-malayalam">മരുന്ന് ഓർമ്മപ്പെടുത്തൽ</div>
+              <div className="text-base font-semibold text-zinc-800">Medication Reminders</div>
+              <p className="text-xs text-zinc-500">
+                {snapshot.medicationSchedules.length} scheduled • Mark taken, skipped, or snooze
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTab('call')}
+              className="rounded-2xl border border-zinc-200 bg-white p-6 text-left hover:border-black transition-all cursor-pointer space-y-2 sm:col-span-2 lg:col-span-2"
+            >
+              <PhoneCall className="h-7 w-7 text-[#0A0A0A]" />
+              <div className="text-xl font-bold text-[#0A0A0A] font-malayalam">കുടുംബത്തെ വിളിക്കൂ</div>
+              <div className="text-base font-semibold text-zinc-800">Call Family &amp; Trusted Contacts</div>
+              <p className="text-xs text-zinc-500">
+                Direct phone links to Rahul Nair (Dubai), Radha Teacher (50m), and 108 / Police
+              </p>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: FINANCIAL SHIELD */}
+      {tab === 'shield' && (
+        <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-xl">Financial Shield — AI Scam Detector</CardTitle>
+              <CardDescription>
+                Paste an SMS/WhatsApp message or upload a screenshot to detect KSEB, bank, UPI, OTP, or phishing scams.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    setScamText(
+                      'URGENT KSEB: Your electricity will be disconnected tonight at 9:30 PM due to unpaid bill ₹840. Pay immediately via http://kseb-quickpay.in or call +91-9831044912.'
+                    )
+                  }
+                >
+                  Load Sample KSEB Scam SMS
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    setScamText(
+                      'SBI Alert: Your pension KYC has expired. Share your 6-digit OTP immediately or transfer ₹10 to verify@upi to avoid account block.'
+                    )
+                  }
+                >
+                  Load Sample Bank/OTP Scam
+                </Button>
+              </div>
+
+              <form onSubmit={handleAnalyzeScam} className="space-y-3">
+                <Textarea
+                  value={scamText}
+                  onChange={(e) => setScamText(e.target.value)}
+                  placeholder="Paste suspicious SMS, WhatsApp text, or call message here..."
+                />
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <label className="inline-flex items-center gap-2 rounded-xl border border-zinc-300 bg-zinc-50 px-3.5 py-2 text-xs font-semibold text-zinc-800 hover:bg-zinc-100 cursor-pointer">
+                    <Upload className="h-4 w-4" />
+                    <span>{scamImage ? `Image: ${scamImage.name}` : 'Upload Screenshot Image'}</span>
+                    <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+                  </label>
+
+                  <Button type="submit" disabled={scamLoading || (!scamText.trim() && !scamImage)}>
+                    {scamLoading ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Analyzing...
+                      </>
+                    ) : (
+                      'Analyze Message'
+                    )}
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+
+          {latestFraud && (
+            <Card
+              className={
+                latestFraud.risk_level === 'High Risk'
+                  ? 'border-2 border-red-600'
+                  : latestFraud.risk_level === 'Suspicious'
+                  ? 'border-2 border-amber-500'
+                  : 'border-2 border-emerald-600'
+              }
+            >
+              <CardHeader>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <Badge
+                      variant={
+                        latestFraud.risk_level === 'High Risk'
+                          ? 'danger'
+                          : latestFraud.risk_level === 'Suspicious'
+                          ? 'warning'
+                          : 'safe'
+                      }
+                    >
+                      {latestFraud.risk_level} • Risk Score: {latestFraud.risk_score}/100
+                    </Badge>
+                    <CardTitle className="mt-2 text-lg">{latestFraud.category}</CardTitle>
+                  </div>
+                  <Badge variant="muted">{latestFraud.ai_provider}</Badge>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="rounded-xl bg-zinc-50 border border-zinc-200 p-4 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-lg font-bold text-[#0A0A0A] font-malayalam">
+                      {latestFraud.malayalam_explanation}
+                    </p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        speakAssistantResponse(
+                          latestFraud.malayalam_explanation,
+                          latestFraud.explanation
+                        )
+                      }
+                    >
+                      <Volume2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                  <p className="text-sm text-zinc-700">{latestFraud.explanation}</p>
+                </div>
+
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-500 mb-2">
+                    Suspicious Indicators
+                  </h4>
+                  <ul className="space-y-1 text-sm text-zinc-800">
+                    {latestFraud.indicators.map((ind, idx) => (
+                      <li key={idx}>• {ind}</li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="rounded-xl border border-zinc-200 p-3 text-sm">
+                  <strong>Recommended Action:</strong> {latestFraud.recommended_action}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <Button
+                    type="button"
+                    variant={latestFraud.notified_family ? 'outline' : 'default'}
+                    disabled={notifyBusy || latestFraud.notified_family}
+                    onClick={handleNotifyFamilyFraud}
+                  >
+                    {notifyBusy ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Bell className="h-4 w-4" />
+                    )}
+                    {latestFraud.notified_family ? 'Family Notified ✓' : 'Notify Family'}
+                  </Button>
+                  <span className="text-xs text-zinc-500">Saved to persistent database</span>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: MALAYALAM AI COMPANION */}
+      {tab === 'companion' && (
+        <Card>
+          <CardHeader>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-xl">Malayalam AI Companion (തുണ)</CardTitle>
+                <CardDescription>
+                  Supports Malayalam, English, and Manglish. Emergency phrases offer an explicit SOS confirmation button.
+                </CardDescription>
+              </div>
+              <Badge variant="muted">Server-Protected AI + Fallback</Badge>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">
+              {chatHistory.map((item) => (
+                <div
+                  key={item.id}
+                  className={`rounded-2xl p-4 ${
+                    item.role === 'user'
+                      ? 'ml-8 bg-[#0A0A0A] text-white'
+                      : 'mr-4 border border-zinc-200 bg-zinc-50 text-[#0A0A0A]'
+                  }`}
+                >
+                  <p className="text-lg font-semibold font-malayalam leading-snug">{item.text}</p>
+                  {item.reply?.replyEn && (
+                    <p className="text-xs text-zinc-600 mt-1">{item.reply.replyEn}</p>
+                  )}
+                  {item.reply?.provider && (
+                    <p className="text-[11px] text-zinc-400 mt-1">Source: {item.reply.provider}</p>
+                  )}
+
+                  {/* Explicit controlled actions — never silent auto-SOS */}
+                  {item.reply?.suggestSos && (
+                    <div className="mt-3 pt-3 border-t border-zinc-200 flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() =>
+                          handleTriggerSos('sos', 'Explicitly confirmed SOS from AI Companion suggestion')
+                        }
+                      >
+                        <AlertOctagon className="h-4 w-4" />
+                        Confirm &amp; Send SOS
+                      </Button>
+                      <span className="text-xs text-zinc-600">Requires your explicit tap</span>
+                    </div>
+                  )}
+
+                  {item.reply?.suggestScamCheck && (
+                    <div className="mt-3">
+                      <Button size="sm" variant="outline" onClick={() => setTab('shield')}>
+                        Open Financial Shield
+                      </Button>
+                    </div>
+                  )}
+
+                  {item.reply?.suggestMedication && (
+                    <div className="mt-3">
+                      <Button size="sm" variant="outline" onClick={() => setTab('medications')}>
+                        Open Medication Reminders
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {speechNotice && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5">{speechNotice}</p>}
+
+            <div className="flex flex-wrap gap-2">
+              {[
+                'എനിക്ക് സുഖമാണ് (I am well)',
+                'KSEB bill message fake aano?',
+                'Enikku BP gulika eppozha?',
+                'Enikku thala chuttunnu, help venam',
+              ].map((sample) => (
+                <button
+                  key={sample}
+                  type="button"
+                  onClick={() => handleSendChat(sample)}
+                  className="rounded-full border border-zinc-300 bg-white px-3 py-1 text-xs font-medium text-zinc-800 hover:border-black cursor-pointer"
+                >
+                  {sample}
+                </button>
+              ))}
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSendChat();
+              }}
+              className="flex gap-2"
+            >
+              <Input
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                placeholder="Type in Malayalam, English, or Manglish..."
+              />
+              <Button type="button" variant={listening ? 'danger' : 'outline'} onClick={handleVoiceMic}>
+                {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+              </Button>
+              <Button type="submit" disabled={chatBusy || !chatInput.trim()}>
+                {chatBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* TAB 4: FALL SAFETY (PREVENTION + DEMO SENSOR) */}
+      {tab === 'fall' && (
+        <div className="space-y-4">
+          <div className="flex gap-2">
+            <Button
+              variant={fallTab === 'sensor' ? 'default' : 'outline'}
+              onClick={() => setFallTab('sensor')}
+            >
+              Simulated Fall Sensor (Demo)
+            </Button>
+            <Button
+              variant={fallTab === 'prevention' ? 'default' : 'outline'}
+              onClick={() => setFallTab('prevention')}
+            >
+              Fall Prevention &amp; Home Safety
+            </Button>
+          </div>
+
+          {fallTab === 'sensor' && (
+            <Card>
+              <CardHeader>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-xl">Demo Fall Sensor Simulation</CardTitle>
+                    <CardDescription>
+                      Web browsers do not have wearable fall hardware. Use this controllable demo sensor to test unanswered escalation.
+                    </CardDescription>
+                  </div>
+                  <Badge variant="muted">DEMO SENSOR</Badge>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="text-sm font-medium text-zinc-700">
+                    Escalation countdown (seconds):
+                  </label>
+                  <select
+                    value={fallDelaySec}
+                    onChange={(e) => setFallDelaySec(Number(e.target.value))}
+                    className="rounded-xl border border-zinc-300 bg-white px-3 py-1.5 text-sm"
+                  >
+                    <option value={5}>5 seconds (Fast Demo)</option>
+                    <option value={10}>10 seconds (Recommended)</option>
+                    <option value={15}>15 seconds</option>
+                  </select>
+                </div>
+
+                <div className="flex flex-wrap gap-3">
+                  <Button
+                    size="lg"
+                    variant="danger"
+                    disabled={fallCountdown !== null}
+                    onClick={() => setFallCountdown(fallDelaySec)}
+                  >
+                    <Activity className="h-5 w-5" />
+                    DEMO SENSOR: Trigger Simulated Fall Event
+                  </Button>
+
+                  <Button
+                    size="lg"
+                    variant={phoneMotionArmed ? 'default' : 'outline'}
+                    onClick={handleArmPhoneAccelerometer}
+                  >
+                    {phoneMotionArmed
+                      ? `Phone Drop Sensor Armed (${liveGForce} G)`
+                      : 'Arm Phone Accelerometer (DeviceMotion)'}
+                  </Button>
+
+                  <Button
+                    size="lg"
+                    variant={tapAnywhereArmed ? 'danger' : 'outline'}
+                    onClick={() => setTapAnywhereArmed((v) => !v)}
+                  >
+                    {tapAnywhereArmed ? 'Disarm Quick-Tap Mode' : 'Arm Quick-Tap Fall Trigger'}
+                  </Button>
+                </div>
+
+                {tapAnywhereArmed && (
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => {
+                      setTapAnywhereArmed(false);
+                      handleTriggerSos(
+                        'fall_unanswered',
+                        'Quick-tap Fall Alert triggered — Caretakers & Family notified immediately',
+                        true
+                      );
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        setTapAnywhereArmed(false);
+                        handleTriggerSos(
+                          'fall_unanswered',
+                          'Quick-tap Fall Alert triggered — Caretakers & Family notified immediately',
+                          true
+                        );
+                      }
+                    }}
+                    className="mt-4 rounded-2xl border-2 border-dashed border-red-600 bg-red-50 p-10 text-center cursor-pointer hover:bg-red-100 transition"
+                  >
+                    <p className="text-xl font-extrabold text-red-900">
+                      FALL / PANIC SENSOR ARMED — CLICK ANYWHERE HERE
+                    </p>
+                    <p className="text-sm text-red-800 mt-1">
+                      Tapping anywhere on this surface immediately sends a Fall Alert to Caretakers &amp; Family.
+                    </p>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          {fallTab === 'prevention' && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-xl">Fall-Risk &amp; Home Safety Assessment</CardTitle>
+                <CardDescription>
+                  Check any risk factors or room hazards to generate persisted recommendations for Amma and Rahul.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div className="space-y-2.5">
+                    <h4 className="text-sm font-bold text-[#0A0A0A]">Personal Fall-Risk Questionnaire</h4>
+                    {[
+                      { label: 'Previous falls in past 12 months', val: prevFalls, set: setPrevFalls },
+                      { label: 'Balance problems when standing', val: balanceProb, set: setBalanceProb },
+                      { label: 'Walking difficulties', val: walkDiff, set: setWalkDiff },
+                      { label: 'Dizziness / lightheadedness', val: dizziness, set: setDizziness },
+                      { label: 'Vision problems', val: visionProb, set: setVisionProb },
+                    ].map((item) => (
+                      <label key={item.label} className="flex items-center gap-2.5 text-sm cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={item.val}
+                          onChange={(e) => item.set(e.target.checked)}
+                          className="h-4 w-4 rounded border-zinc-400"
+                        />
+                        <span>{item.label}</span>
+                      </label>
+                    ))}
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <h4 className="text-sm font-bold text-[#0A0A0A]">Home Safety Checklist (Check if Safe)</h4>
+                    {[
+                      { label: 'Bathroom has non-slip mat & grab bars', val: bathSafe, set: setBathSafe },
+                      { label: 'Bedroom path is clear & lit at night', val: bedSafe, set: setBedSafe },
+                      { label: 'Staircase has sturdy handrails', val: stairSafe, set: setStairSafe },
+                      { label: 'Kitchen floor dry & items reachable', val: kitchenSafe, set: setKitchenSafe },
+                    ].map((item) => (
+                      <label key={item.label} className="flex items-center gap-2.5 text-sm cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={item.val}
+                          onChange={(e) => item.set(e.target.checked)}
+                          className="h-4 w-4 rounded border-zinc-400"
+                        />
+                        <span>{item.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <Button onClick={handleSaveAssessments} disabled={savingAssessment}>
+                  {savingAssessment ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                  Save Assessments &amp; Update Recommendations
+                </Button>
+
+                {snapshot.fallAssessments[0] && (
+                  <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-bold">Latest Fall-Risk Result</span>
+                      <Badge
+                        variant={
+                          snapshot.fallAssessments[0].risk_level === 'High'
+                            ? 'danger'
+                            : snapshot.fallAssessments[0].risk_level === 'Moderate'
+                            ? 'warning'
+                            : 'safe'
+                        }
+                      >
+                        {snapshot.fallAssessments[0].risk_level} ({snapshot.fallAssessments[0].risk_score}/100)
+                      </Badge>
+                    </div>
+                    <ul className="text-xs text-zinc-700 space-y-1">
+                      {snapshot.fallAssessments[0].recommendations.map((r, i) => (
+                        <li key={i}>• {r}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {/* TAB 5: MEDICATION REMINDERS */}
+      {tab === 'medications' && (
+        <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-xl">Medication Reminders</CardTitle>
+              <CardDescription>
+                Manage schedules, log doses, and test simulated browser reminder notifications.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <form onSubmit={handleAddMedication} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                <Input
+                  value={medName}
+                  onChange={(e) => setMedName(e.target.value)}
+                  placeholder="Medication name"
+                />
+                <Input
+                  value={medDosage}
+                  onChange={(e) => setMedDosage(e.target.value)}
+                  placeholder="Dosage instructions"
+                />
+                <Input type="time" value={medTime} onChange={(e) => setMedTime(e.target.value)} />
+                <Button type="submit" disabled={medBusy || !medName.trim() || !medDosage.trim()}>
+                  Add Medication
+                </Button>
+              </form>
+
+              <div className="space-y-3">
+                {snapshot.medicationSchedules.map((med) => (
+                  <div
+                    key={med.id}
+                    className="rounded-xl border border-zinc-200 p-4 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-base font-bold text-[#0A0A0A]">{med.name}</span>
+                        <Badge variant="muted">
+                          <Clock className="h-3 w-3" />
+                          {med.reminder_time}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-zinc-600 mt-0.5">{med.dosage}</p>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant="safe"
+                        disabled={medBusy}
+                        onClick={() => handleMedAction(med.id, 'taken')}
+                      >
+                        Taken
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={medBusy}
+                        onClick={() => handleMedAction(med.id, 'snoozed')}
+                      >
+                        Snooze
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={medBusy}
+                        onClick={() => handleMedAction(med.id, 'skipped')}
+                      >
+                        Skipped
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={async () => {
+                          const res = await triggerBrowserMedicationNotification(med.name, med.dosage);
+                          onNotify(
+                            res === 'granted'
+                              ? `Simulated browser notification shown for ${med.name}.`
+                              : `Simulated notification fallback: Reminder for ${med.name} (${med.dosage}).`
+                          );
+                        }}
+                      >
+                        Test Alert
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Reminder History */}
+              <div className="border-t border-zinc-200 pt-4 space-y-2">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-500">
+                  Persisted Reminder History
+                </h4>
+                {snapshot.medicationLogs.slice(0, 6).map((log) => (
+                  <div
+                    key={log.id}
+                    className="flex items-center justify-between text-xs rounded-lg bg-zinc-50 border border-zinc-200 px-3 py-2"
+                  >
+                    <span>
+                      <strong>{log.medication_name || 'Medication'}</strong> — {log.status.toUpperCase()}
+                    </span>
+                    <span className="text-zinc-500">{formatDateTime(log.logged_at)}</span>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* TAB 6: CALL FAMILY */}
+      {tab === 'call' && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-xl">Call Family &amp; Trusted Responders</CardTitle>
+            <CardDescription>
+              Tap a phone number to call from your device, or send a quick check-in pulse.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {snapshot.contacts.map((c) => (
+              <div
+                key={c.id}
+                className="rounded-xl border border-zinc-200 p-4 flex flex-wrap items-center justify-between gap-3"
+              >
+                <div>
+                  <p className="text-base font-bold text-[#0A0A0A]">{c.name}</p>
+                  <p className="text-xs text-zinc-600">{c.relation}</p>
+                </div>
+                <a
+                  href={`tel:${c.phone.replace(/\s+/g, '')}`}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#0A0A0A] px-4 py-2 text-sm font-semibold text-white hover:bg-zinc-800"
+                >
+                  <PhoneCall className="h-4 w-4" />
+                  {c.phone}
+                </a>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* GEMINI-STYLE DEFAULT DIGITAL ASSISTANT BOTTOM OVERLAY */}
+      {assistOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/35 backdrop-blur-[2px] p-3 sm:p-6"
+          onClick={() => setAssistOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="animate-enter w-full max-w-xl rounded-[28px] border border-zinc-200 bg-white text-[#0A0A0A] shadow-[0_24px_70px_rgba(0,0,0,0.3)] overflow-hidden flex flex-col"
+          >
+            {/* Top Handle & Gemini-style Sparkle Bar */}
+            <div className="px-5 pt-2.5 pb-3 border-b border-zinc-100">
+              <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-zinc-300" />
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className={`flex h-8 w-8 items-center justify-center rounded-full bg-[#0A0A0A] text-white ${
+                      listening ? 'animate-pulse ring-4 ring-black/15' : ''
+                    }`}
+                  >
+                    <Sparkles className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-[#0A0A0A] font-malayalam leading-tight">
+                      {listening ? 'കേൾക്കുന്നുണ്ട്... (Listening)' : 'THUNA • തുണ'}
+                    </h3>
+                    <p className="text-[11px] text-zinc-500">
+                      Default Voice Assistant • Screen &amp; Scam Aware
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleSafeCheckin();
+                      speakAssistantResponse(
+                        'രാഹുലിന് സുരക്ഷിത സന്ദേശം അയച്ചിട്ടുണ്ട്.',
+                        'Safe check-in sent to Rahul.'
+                      );
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                  >
+                    <CheckCircle2 className="h-3 w-3" />
+                    Check-In
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sosBusy || Boolean(activeIncident)}
+                    onClick={() => {
+                      setAssistOpen(false);
+                      handleTriggerSos('sos', 'Triggered SOS from Power-Button Assistant Overlay');
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    <AlertOctagon className="h-3 w-3" />
+                    SOS
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAssistOpen(false)}
+                    className="rounded-full p-1.5 text-zinc-500 hover:bg-zinc-100 cursor-pointer"
+                    aria-label="Close Digital Assistant"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Minimal Conversational Stream */}
+            <div className="px-5 py-4 space-y-2.5 max-h-[38vh] overflow-y-auto">
+              {chatHistory.slice(-3).map((item) => (
+                <div
+                  key={item.id}
+                  className={`rounded-2xl px-4 py-3 ${
+                    item.role === 'user'
+                      ? 'ml-10 bg-[#0A0A0A] text-white'
+                      : 'mr-4 bg-zinc-100 text-[#0A0A0A]'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-base sm:text-lg font-bold font-malayalam leading-snug">
+                        {item.text}
+                      </p>
+                      {item.reply?.replyEn && (
+                        <p className="text-xs text-zinc-600 mt-1">{item.reply.replyEn}</p>
+                      )}
+                    </div>
+                    {item.role === 'assistant' && item.reply && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          speakAssistantResponse(item.reply!.replyMl, item.reply!.replyEn)
+                        }
+                        className="shrink-0 rounded-full p-1.5 text-zinc-700 hover:bg-zinc-200 cursor-pointer"
+                        title="Replay voice"
+                      >
+                        <Volume2 className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+
+                  {item.reply?.suggestSos && (
+                    <div className="mt-2.5 pt-2 border-t border-zinc-200">
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() => {
+                          setAssistOpen(false);
+                          handleTriggerSos('sos', 'Confirmed SOS from Assistant Suggestion');
+                        }}
+                      >
+                        <AlertOctagon className="h-3.5 w-3.5" />
+                        Confirm &amp; Send SOS
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ))}
+
+              {chatBusy && (
+                <div className="inline-flex items-center gap-2 rounded-2xl bg-zinc-100 px-4 py-2.5 text-xs font-medium text-zinc-600">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Thinking...
+                </div>
+              )}
+            </div>
+
+            {/* Bottom Gemini Pill Input & Mic Bar */}
+            <div className="px-4 pb-4 pt-2 space-y-2.5 bg-white">
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  'എനിക്ക് സുഖമാണ്',
+                  'KSEB message fake aano?',
+                  'BP gulika eppozha?',
+                ].map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => handleSendChat(q)}
+                    className="rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-medium text-zinc-800 hover:border-black transition cursor-pointer"
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSendChat();
+                }}
+                className="flex items-center gap-2 rounded-full border border-zinc-300 bg-zinc-50 pl-4 pr-1.5 py-1.5 focus-within:border-black focus-within:bg-white transition"
+              >
+                <input
+                  type="text"
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  placeholder="Ask THUNA (Malayalam, English, Manglish)..."
+                  className="flex-1 bg-transparent text-sm text-[#0A0A0A] placeholder:text-zinc-500 focus:outline-none"
+                />
+                {chatInput.trim() && (
+                  <button
+                    type="submit"
+                    disabled={chatBusy}
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-200 text-[#0A0A0A] hover:bg-zinc-300 cursor-pointer"
+                    aria-label="Send message"
+                  >
+                    {chatBusy ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Send className="h-4 w-4" />
+                    )}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleVoiceMic}
+                  className={`flex h-10 w-10 items-center justify-center rounded-full transition cursor-pointer ${
+                    listening
+                      ? 'bg-red-600 text-white animate-pulse'
+                      : 'bg-[#0A0A0A] text-white hover:bg-zinc-800'
+                  }`}
+                  aria-label="Tap to speak"
+                >
+                  {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
