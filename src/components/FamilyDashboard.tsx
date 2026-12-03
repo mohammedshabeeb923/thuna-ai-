@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   ShieldCheck,
   ShieldAlert,
@@ -9,13 +10,101 @@ import {
   Clock,
   Radio,
   PhoneCall,
+  MessageSquare,
+  Send,
+  Loader2,
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { IncidentTimeline, formatDateTime } from '@/components/IncidentTimeline';
 import type { ThunaWorkspaceSnapshot } from '@/types/thuna';
+import {
+  getWhatsAppConfig,
+  saveWhatsAppConfig,
+  sendTestWhatsApp,
+  type WhatsAppConfigStatus,
+} from '@/services/thunaApi';
 
 export function FamilyDashboard({ snapshot }: { snapshot: ThunaWorkspaceSnapshot }) {
+  const [waConfig, setWaConfig] = useState<WhatsAppConfigStatus | null>(null);
+  const [waPhone, setWaPhone] = useState('');
+  const [waApiKey, setWaApiKey] = useState('');
+  const [waEnabled, setWaEnabled] = useState(true);
+  const [waBusy, setWaBusy] = useState(false);
+  const [waFeedback, setWaFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    getWhatsAppConfig()
+      .then((cfg) => {
+        if (!active) return;
+        setWaConfig(cfg);
+        setWaPhone(cfg.phone || '');
+        setWaEnabled(cfg.enabled);
+      })
+      .catch(() => {
+        // Backend WhatsApp relay optional in offline mode
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleSaveWhatsApp() {
+    setWaBusy(true);
+    setWaFeedback(null);
+    try {
+      const saved = await saveWhatsAppConfig({
+        phone: waPhone,
+        apiKey: waApiKey || undefined,
+        enabled: waEnabled,
+      });
+      setWaConfig(saved);
+      setWaPhone(saved.phone);
+      setWaApiKey('');
+      setWaFeedback({
+        ok: true,
+        text: saved.configured
+          ? `Saved! Emergency alerts will be sent via CallMeBot to ${saved.phone}.`
+          : 'Phone/enabled preference saved. Enter your CallMeBot API key to activate sending.',
+      });
+    } catch (err) {
+      setWaFeedback({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Failed to save CallMeBot settings',
+      });
+    } finally {
+      setWaBusy(false);
+    }
+  }
+
+  async function handleTestWhatsApp() {
+    setWaBusy(true);
+    setWaFeedback(null);
+    try {
+      const res = await sendTestWhatsApp({
+        phone: waPhone || undefined,
+        apiKey: waApiKey || undefined,
+      });
+      setWaConfig(res.config);
+      setWaApiKey('');
+      setWaFeedback({
+        ok: res.ok,
+        text: res.ok
+          ? `Test WhatsApp alert delivered to ${res.config.phone}!`
+          : res.detail || res.reason || 'CallMeBot did not confirm delivery.',
+      });
+    } catch (err) {
+      setWaFeedback({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Could not send test WhatsApp message',
+      });
+    } finally {
+      setWaBusy(false);
+    }
+  }
   const activeIncidents = snapshot.incidents.filter((i) =>
     ['active', 'accepted', 'responding', 'arrived'].includes(i.status)
   );
@@ -372,6 +461,129 @@ export function FamilyDashboard({ snapshot }: { snapshot: ThunaWorkspaceSnapshot
           </CardContent>
         </Card>
       </div>
+
+      {/* Automated WhatsApp Alerts (CallMeBot Prototype Relay) */}
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2">
+              <MessageSquare className="h-4 w-4" />
+              WhatsApp Emergency Alerts (CallMeBot)
+            </CardTitle>
+            <Badge
+              variant={
+                waConfig?.configured && waConfig?.enabled
+                  ? 'safe'
+                  : waConfig?.configured
+                  ? 'warning'
+                  : 'outline'
+              }
+            >
+              {waConfig?.configured && waConfig?.enabled
+                ? 'Active • Auto-Alerting'
+                : waConfig?.configured
+                ? 'Paused'
+                : 'Setup Needed'}
+            </Badge>
+          </div>
+          <CardDescription>
+            Automatically sends a WhatsApp message via CallMeBot whenever SOS, an unanswered Fall, Ambient Voice Threat, High-Risk Scam, or Missed Medication occurs.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 text-xs text-zinc-700 space-y-1">
+            <p className="font-bold text-[#0A0A0A]">Quick CallMeBot Prototype Setup:</p>
+            <p>
+              1. On WhatsApp, activate CallMeBot by sending <span className="font-mono font-semibold">&quot;I allow callmebot to send me messages&quot;</span> to the CallMeBot bot to get your free API key.
+            </p>
+            <p>
+              2. Enter your phone number (with country code, e.g. <span className="font-mono">+919876543210</span>) and API key below, or set <span className="font-mono">CALLMEBOT_PHONE</span> &amp; <span className="font-mono">CALLMEBOT_API_KEY</span> in Render env vars.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-zinc-700" htmlFor="wa-phone-input">
+                Recipient WhatsApp Number
+              </label>
+              <Input
+                id="wa-phone-input"
+                type="tel"
+                placeholder="+919876543210"
+                value={waPhone}
+                onChange={(e) => setWaPhone(e.target.value)}
+                className="min-h-[44px]"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-zinc-700" htmlFor="wa-apikey-input">
+                CallMeBot API Key {waConfig?.apiKeyMasked ? `(Saved: ${waConfig.apiKeyMasked})` : ''}
+              </label>
+              <Input
+                id="wa-apikey-input"
+                type="password"
+                placeholder={waConfig?.configured ? 'Leave blank to keep saved key' : 'Enter CallMeBot API key'}
+                value={waApiKey}
+                onChange={(e) => setWaApiKey(e.target.value)}
+                className="min-h-[44px]"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 cursor-pointer min-h-[44px]">
+              <input
+                type="checkbox"
+                checked={waEnabled}
+                onChange={(e) => setWaEnabled(e.target.checked)}
+                className="h-4 w-4 rounded border-zinc-400"
+              />
+              <span>Auto-send WhatsApp on SOS, Fall, Ambient Threat &amp; Missed Pill</span>
+            </label>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-[44px]"
+                disabled={waBusy}
+                onClick={handleSaveWhatsApp}
+              >
+                {waBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                <span>Save WhatsApp Config</span>
+              </Button>
+              <Button
+                type="button"
+                className="min-h-[44px]"
+                disabled={waBusy || (!waPhone && !waConfig?.phone)}
+                onClick={handleTestWhatsApp}
+              >
+                {waBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                <span>Send Test Alert</span>
+              </Button>
+            </div>
+          </div>
+
+          {waFeedback && (
+            <div
+              className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
+                waFeedback.ok
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                  : 'border-red-300 bg-red-50 text-red-900'
+              }`}
+            >
+              {waFeedback.text}
+            </div>
+          )}
+
+          {waConfig?.lastStatus && (
+            <p className="text-[11px] text-zinc-500">
+              Last delivery status: {waConfig.lastStatus}
+              {waConfig.lastSentAt ? ` • ${formatDateTime(waConfig.lastSentAt)}` : ''}
+            </p>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

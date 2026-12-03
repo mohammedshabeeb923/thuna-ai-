@@ -24,6 +24,63 @@ async function apiFetch<T>(url: string, options?: RequestInit): Promise<T> {
   return data as T;
 }
 
+export interface WhatsAppConfigStatus {
+  enabled: boolean;
+  configured: boolean;
+  phone: string;
+  apiKeyMasked: string;
+  source: 'dashboard' | 'env' | 'none';
+  lastSentAt: string | null;
+  lastStatus: string | null;
+}
+
+export async function getWhatsAppConfig(): Promise<WhatsAppConfigStatus> {
+  return apiFetch<WhatsAppConfigStatus>('/api/whatsapp/config');
+}
+
+export async function saveWhatsAppConfig(payload: {
+  phone?: string;
+  apiKey?: string;
+  enabled?: boolean;
+}): Promise<WhatsAppConfigStatus> {
+  return apiFetch<WhatsAppConfigStatus>('/api/whatsapp/config', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function sendTestWhatsApp(payload?: {
+  phone?: string;
+  apiKey?: string;
+  message?: string;
+}): Promise<{ ok: boolean; detail?: string; reason?: string; config: WhatsAppConfigStatus }> {
+  return apiFetch<{ ok: boolean; detail?: string; reason?: string; config: WhatsAppConfigStatus }>(
+    '/api/whatsapp/test',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    }
+  );
+}
+
+async function relayWhatsAppAlert(payload: {
+  eventType: string;
+  title: string;
+  body: string;
+  latitude?: number | null;
+  longitude?: number | null;
+}) {
+  try {
+    await fetch('/api/whatsapp/notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // Non-blocking: emergency logging must succeed even if external relay fails
+  }
+}
+
 export async function loginWithDemoAccount(params: { email?: string; role?: UserRole }): Promise<Profile> {
   if (isSupabaseConfigured && supabase) {
     const query = params.email
@@ -201,6 +258,14 @@ export async function triggerEmergencyIncident(payload: {
       ]),
     ]);
 
+    void relayWhatsAppAlert({
+      eventType: payload.incidentType === 'fall_unanswered' ? 'FALL' : 'SOS',
+      title: 'URGENT: Emergency Alert Active',
+      body: payload.summary,
+      latitude: payload.latitude ?? null,
+      longitude: payload.longitude ?? null,
+    });
+
     return { snapshot: await fetchWorkspaceSnapshot() };
   }
 
@@ -340,6 +405,11 @@ export async function notifyFamilyAboutFraud(reportId: string) {
         title: `Scam Alert Sent to Family (${rep.risk_level}: ${rep.risk_score}/100)`,
         body: `${rep.category} — ${rep.explanation}`,
         is_demo_notification: true,
+      });
+      void relayWhatsAppAlert({
+        eventType: 'FRAUD',
+        title: `Scam Alert (${rep.risk_level}: ${rep.risk_score}/100)`,
+        body: `${rep.category} — ${rep.explanation}`,
       });
     }
     return { snapshot: await fetchWorkspaceSnapshot() };
@@ -559,6 +629,14 @@ export async function triggerSmartDispenserEvent(payload: {
         is_demo_notification: true,
       }),
     ]);
+
+    if (isMissed) {
+      void relayWhatsAppAlert({
+        eventType: 'MEDICATION',
+        title: `Missed Dose Alert (${deviceId}): ${sched.name}`,
+        body: noteText,
+      });
+    }
 
     return { snapshot: await fetchWorkspaceSnapshot() };
   }

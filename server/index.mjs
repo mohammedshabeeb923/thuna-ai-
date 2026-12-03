@@ -7,9 +7,30 @@ import crypto from 'node:crypto';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.resolve(__dirname, '..', 'dist');
+const ENV_PATH = path.resolve(__dirname, '..', '.env');
 const DB_PATH = path.join(__dirname, 'thuna.db');
 const PORT = Number(process.env.PORT || process.env.THUNA_API_PORT || 8787);
 const HOST = process.env.PORT ? '0.0.0.0' : '127.0.0.1';
+
+// Load local .env without overriding host/Render environment variables
+if (fs.existsSync(ENV_PATH)) {
+  try {
+    const rawEnv = fs.readFileSync(ENV_PATH, 'utf8');
+    for (const line of rawEnv.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx <= 0) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      const val = trimmed.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, '');
+      if (key && !(key in process.env)) {
+        process.env[key] = val;
+      }
+    }
+  } catch {
+    // Ignore optional .env parse error
+  }
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -171,6 +192,16 @@ function initSchema() {
       is_demo_notification integer not null default 1,
       read_at text,
       created_at text not null
+    );
+
+    create table if not exists whatsapp_config (
+      id text primary key,
+      phone text not null default '',
+      api_key text not null default '',
+      enabled integer not null default 1,
+      last_sent_at text,
+      last_status text,
+      updated_at text not null
     );
   `);
 }
@@ -755,6 +786,123 @@ function sendJson(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
+function normalizePhoneForCallMeBot(rawPhone) {
+  const cleaned = String(rawPhone || '').replace(/[^\d+]/g, '');
+  if (!cleaned) return '';
+  return cleaned.startsWith('+') ? cleaned : `+${cleaned}`;
+}
+
+function getWhatsAppSettings() {
+  const row = db.prepare('select * from whatsapp_config where id = ?').get('default');
+  const envPhone = normalizePhoneForCallMeBot(process.env.CALLMEBOT_PHONE || '');
+  const envKey = String(process.env.CALLMEBOT_API_KEY || '').trim();
+
+  const rowPhone = normalizePhoneForCallMeBot(row?.phone || '');
+  const rowKey = String(row?.api_key || '').trim();
+
+  const phone = rowPhone || envPhone;
+  const apiKey = rowKey || envKey;
+  const enabled = row ? Boolean(row.enabled) : true;
+  const source = rowPhone && rowKey ? 'dashboard' : envPhone && envKey ? 'env' : rowPhone || rowKey ? 'dashboard' : 'none';
+
+  return {
+    enabled,
+    configured: Boolean(phone && apiKey),
+    phone,
+    apiKey,
+    apiKeyMasked: apiKey
+      ? apiKey.length > 4
+        ? `${'*'.repeat(Math.max(3, apiKey.length - 4))}${apiKey.slice(-4)}`
+        : '****'
+      : '',
+    source,
+    lastSentAt: row?.last_sent_at || null,
+    lastStatus: row?.last_status || null,
+  };
+}
+
+function saveWhatsAppSettings({ phone, apiKey, enabled }) {
+  const existing = db.prepare('select * from whatsapp_config where id = ?').get('default');
+  const nextPhone = phone !== undefined ? normalizePhoneForCallMeBot(phone) : existing?.phone || '';
+  const trimmedKey = typeof apiKey === 'string' ? apiKey.trim() : '';
+  const nextKey = trimmedKey ? trimmedKey : existing?.api_key || '';
+  const nextEnabled = enabled !== undefined ? (enabled ? 1 : 0) : existing ? existing.enabled : 1;
+  const ts = nowIso();
+
+  if (existing) {
+    db.prepare(
+      'update whatsapp_config set phone = ?, api_key = ?, enabled = ?, updated_at = ? where id = ?'
+    ).run(nextPhone, nextKey, nextEnabled, ts, 'default');
+  } else {
+    db.prepare(
+      'insert into whatsapp_config (id, phone, api_key, enabled, updated_at) values (?, ?, ?, ?, ?)'
+    ).run('default', nextPhone, nextKey, nextEnabled, ts);
+  }
+  return getWhatsAppSettings();
+}
+
+function formatEmergencyWhatsAppText({ eventType = 'alert', title, body, latitude = null, longitude = null }) {
+  const senior = db.prepare('select full_name, location_label from profiles where id = ?').get(DEMO_SENIOR_ID);
+  const lines = [
+    `🚨 THUNA AI ${String(eventType).toUpperCase()} ALERT`,
+    title || 'Emergency / Safety Problem Detected',
+    body || '',
+    senior ? `Senior: ${senior.full_name} (${senior.location_label})` : '',
+  ];
+  if (typeof latitude === 'number' && typeof longitude === 'number') {
+    lines.push(`Location: https://maps.google.com/?q=${latitude},${longitude}`);
+  }
+  return lines.filter(Boolean).join('\n');
+}
+
+async function sendCallMeBotWhatsApp(text, override = {}) {
+  const settings = getWhatsAppSettings();
+  const phone = normalizePhoneForCallMeBot(override.phone || settings.phone);
+  const apiKey = String(override.apiKey || settings.apiKey || '').trim();
+  const enabled = override.force ? true : settings.enabled;
+
+  if (!enabled) {
+    return { ok: false, skipped: true, reason: 'WhatsApp alerts are paused in settings.' };
+  }
+  if (!phone || !apiKey) {
+    return { ok: false, skipped: true, reason: 'CallMeBot phone or API key is not configured.' };
+  }
+
+  const endpoint = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(
+    phone
+  )}&text=${encodeURIComponent(text)}&apikey=${encodeURIComponent(apiKey)}`;
+
+  const ts = nowIso();
+  const existing = db.prepare('select * from whatsapp_config where id = ?').get('default');
+  const recordAttempt = (statusText) => {
+    if (existing) {
+      db.prepare('update whatsapp_config set last_sent_at = ?, last_status = ?, updated_at = ? where id = ?').run(
+        ts,
+        statusText,
+        ts,
+        'default'
+      );
+    } else {
+      db.prepare(
+        'insert into whatsapp_config (id, phone, api_key, enabled, last_sent_at, last_status, updated_at) values (?, ?, ?, 1, ?, ?, ?)'
+      ).run('default', phone, apiKey, ts, statusText, ts);
+    }
+  };
+
+  try {
+    const resp = await fetch(endpoint, { method: 'GET', signal: AbortSignal.timeout(9000) });
+    const rawText = (await resp.text()).slice(0, 240);
+    const ok = resp.ok && !/error|invalid|banned/i.test(rawText);
+    const statusLabel = ok ? `Sent via CallMeBot (${resp.status})` : `CallMeBot error (${resp.status}): ${rawText}`;
+    recordAttempt(statusLabel);
+    return { ok, status: resp.status, detail: rawText || statusLabel };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'CallMeBot request failed';
+    recordAttempt(`Error: ${msg}`);
+    return { ok: false, detail: msg };
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
@@ -880,6 +1028,15 @@ const server = http.createServer(async (req, res) => {
       );
 
       broadcastUpdate('incident_created', { id });
+      void sendCallMeBotWhatsApp(
+        formatEmergencyWhatsAppText({
+          eventType: incidentType === 'fall_unanswered' ? 'FALL' : 'SOS',
+          title: 'URGENT: Emergency Alert Active',
+          body: cleanSummary,
+          latitude,
+          longitude,
+        })
+      );
       return sendJson(res, 201, { snapshot: getSnapshot(), incidentId: id });
     }
 
@@ -1048,6 +1205,13 @@ Return JSON ONLY:
       );
 
       broadcastUpdate('fraud_notified', { reportId });
+      void sendCallMeBotWhatsApp(
+        formatEmergencyWhatsAppText({
+          eventType: 'FRAUD',
+          title: `Scam Alert (${report.risk_level}: ${report.risk_score}/100)`,
+          body: `${report.category} — ${report.explanation}`,
+        })
+      );
       return sendJson(res, 200, { snapshot: getSnapshot() });
     }
 
@@ -1165,6 +1329,13 @@ Return JSON ONLY:
           `Heard near Amma's phone: "${transcript}" — ${analysis.explanation}`,
           1,
           ts
+        );
+        void sendCallMeBotWhatsApp(
+          formatEmergencyWhatsAppText({
+            eventType: 'AMBIENT VOICE',
+            title: `Suspicious Speech Detected (${analysis.riskLevel})`,
+            body: `Heard: "${transcript}" — ${analysis.explanation}`,
+          })
         );
       }
 
@@ -1396,6 +1567,15 @@ Return JSON ONLY:
       );
 
       broadcastUpdate('pill_dispenser_event', { deviceId, slotLabel, scheduleId: sched.id, status: medStatus });
+      if (isMissed) {
+        void sendCallMeBotWhatsApp(
+          formatEmergencyWhatsAppText({
+            eventType: 'MEDICATION',
+            title: `Missed Dose Alert (${deviceId}): ${sched.name}`,
+            body: noteText,
+          })
+        );
+      }
       return sendJson(res, 201, { snapshot: getSnapshot() });
     }
 
@@ -1494,6 +1674,44 @@ Return JSON ONLY:
       );
       broadcastUpdate('responder_updated', { available: Boolean(available) });
       return sendJson(res, 200, { snapshot: getSnapshot() });
+    }
+
+    // CallMeBot WhatsApp Configuration & Alert Relay
+    if (req.method === 'GET' && pathname === '/api/whatsapp/config') {
+      const { apiKey: _hidden, ...publicConfig } = getWhatsAppSettings();
+      return sendJson(res, 200, publicConfig);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/whatsapp/config') {
+      const { phone, apiKey, enabled } = await readJsonBody(req);
+      const saved = saveWhatsAppSettings({ phone, apiKey, enabled });
+      const { apiKey: _hidden, ...publicConfig } = saved;
+      return sendJson(res, 200, publicConfig);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/whatsapp/test') {
+      const { phone, apiKey, message } = await readJsonBody(req);
+      if (phone || apiKey) {
+        saveWhatsAppSettings({ phone, apiKey, enabled: true });
+      }
+      const text =
+        message ||
+        formatEmergencyWhatsAppText({
+          eventType: 'TEST',
+          title: 'WhatsApp Emergency Link Active',
+          body: 'Test alert from THUNA AI: SOS, falls, ambient threats, and missed doses will message this WhatsApp number automatically.',
+        });
+      const result = await sendCallMeBotWhatsApp(text, { force: true });
+      const { apiKey: _hidden, ...publicConfig } = getWhatsAppSettings();
+      return sendJson(res, result.ok ? 200 : 400, { ...result, config: publicConfig });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/whatsapp/notify') {
+      const { eventType = 'alert', title, body, latitude = null, longitude = null } = await readJsonBody(req);
+      const text = formatEmergencyWhatsAppText({ eventType, title, body, latitude, longitude });
+      const result = await sendCallMeBotWhatsApp(text);
+      const { apiKey: _hidden, ...publicConfig } = getWhatsAppSettings();
+      return sendJson(res, 200, { ...result, config: publicConfig });
     }
 
     // Admin-Only Demo Reset
