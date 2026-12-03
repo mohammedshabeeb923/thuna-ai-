@@ -1375,6 +1375,28 @@ Return JSON ONLY:
       });
     }
 
+    // Immediate Fall Detection Family Alert (before SOS escalation finishes)
+    if (req.method === 'POST' && pathname === '/api/fall-alert') {
+      const { delaySeconds = 30, source = 'Fall Sensor' } = await readJsonBody(req);
+      const ts = nowIso();
+      const title = 'URGENT: Potential Fall Detected';
+      const body = `${source} triggered on Lakshmi Amma’s phone (${delaySeconds}s check-in active before SOS escalation).`;
+
+      db.prepare(
+        'insert into notification_logs (id, senior_id, target_role, category, title, body, is_demo_notification, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)'
+      ).run(uuid(), DEMO_SENIOR_ID, 'family', 'fall_alert', title, body, 1, ts);
+
+      broadcastUpdate('fall_detected', { delaySeconds, source });
+      void sendCallMeBotWhatsApp(
+        formatEmergencyWhatsAppText({
+          eventType: 'FALL DETECTED',
+          title,
+          body,
+        })
+      );
+      return sendJson(res, 201, { snapshot: getSnapshot() });
+    }
+
     // Malayalam / English / Manglish AI Companion
     if (req.method === 'POST' && pathname === '/api/companion') {
       const { message = '', context = '' } = await readJsonBody(req);

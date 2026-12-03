@@ -12,6 +12,7 @@ import {
   AlertOctagon,
   PhoneCall,
   MapPin,
+  Ambulance,
 } from 'lucide-react';
 import { ThunaLogo } from '@/components/ThunaLogo';
 import { Button } from '@/components/ui/button';
@@ -26,6 +27,7 @@ import {
   adminResetDemo,
   fetchWorkspaceSnapshot,
   subscribeRealtimeUpdates,
+  triggerEmergencyIncident,
   updateEmergencyStatus,
 } from '@/services/thunaApi';
 import { playChime } from '@/services/browserSpeech';
@@ -149,12 +151,15 @@ export default function App() {
       const urgentNotif = snapshot.notifications.find((n) => {
         if (n.target_role !== 'family' && n.target_role !== 'all') return false;
         const isProblem =
+          n.category === 'fall_alert' ||
           n.category === 'ambient_voice' ||
           n.category === 'fraud' ||
-          (n.category === 'pill_dispenser' && n.title.toLowerCase().includes('missed'));
+          (n.category === 'pill_dispenser' && n.title.toLowerCase().includes('missed')) ||
+          (n.category === 'checkin' &&
+            `${n.title} ${n.body}`.toLowerCase().includes('help'));
         if (!isProblem) return false;
         const createdMs = Date.parse(n.created_at);
-        if (Number.isNaN(createdMs) || nowMs - createdMs > 180000) return false;
+        if (Number.isNaN(createdMs) || nowMs - createdMs > 600000) return false;
         return !dismissedAlertKeys.includes(`notif:${n.id}`);
       });
 
@@ -163,11 +168,15 @@ export default function App() {
           key: `notif:${urgentNotif.id}`,
           type: 'problem' as const,
           badge:
-            urgentNotif.category === 'ambient_voice'
+            urgentNotif.category === 'fall_alert'
+              ? 'FALL DETECTION ALERT'
+              : urgentNotif.category === 'ambient_voice'
               ? 'AMBIENT VOICE THREAT'
               : urgentNotif.category === 'fraud'
               ? 'SCAM / FRAUD ALERT'
-              : 'MISSED MEDICATION',
+              : urgentNotif.category === 'pill_dispenser'
+              ? 'MISSED MEDICATION'
+              : 'URGENT HELP REQUEST',
           title: urgentNotif.title,
           body: urgentNotif.body,
           location: snapshot.seniorProfile.location_label,
@@ -203,6 +212,31 @@ export default function App() {
       showNotice('Emergency accepted from alert popup.');
     } catch (err) {
       showNotice(err instanceof Error ? err.message : 'Failed to accept emergency', true);
+    } finally {
+      setPopupActionBusy(false);
+    }
+  };
+
+  const handleFamilyDispatchResponder = async (title: string, body: string, key: string) => {
+    if (!snapshot) return;
+    setPopupActionBusy(true);
+    try {
+      const isFall = `${title} ${body}`.toLowerCase().includes('fall');
+      const res = await triggerEmergencyIncident({
+        incidentType: isFall ? 'fall_unanswered' : 'sos',
+        summary: `Family (${currentUser?.full_name || 'Rahul'}) dispatched Community Responder: ${title}`,
+        latitude: snapshot.seniorProfile.latitude,
+        longitude: snapshot.seniorProfile.longitude,
+        locationNote: snapshot.seniorProfile.location_label,
+        isDemoSimulated: false,
+      });
+      if (res.snapshot) {
+        setSnapshot(res.snapshot);
+      }
+      dismissAlertKey(key);
+      showNotice(`Community Responder (${snapshot.responderProfile.full_name}) alerted immediately!`);
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : 'Failed to alert responder', true);
     } finally {
       setPopupActionBusy(false);
     }
@@ -296,7 +330,11 @@ export default function App() {
           <SeniorApp snapshot={snapshot} onSnapshotUpdate={setSnapshot} onNotify={showNotice} />
         )}
         {snapshot && currentUser?.role === 'family' && (
-          <FamilyDashboard snapshot={snapshot} />
+          <FamilyDashboard
+            snapshot={snapshot}
+            onSnapshotUpdate={setSnapshot}
+            onNotify={showNotice}
+          />
         )}
         {snapshot && currentUser?.role === 'responder' && (
           <ResponderDashboard
@@ -514,37 +552,95 @@ export default function App() {
                 )}
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-2.5">
+            {currentUser.role === 'family' && (
+              <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-[#0A0A0A] flex items-center gap-1.5">
+                    <Ambulance className="h-4 w-4 shrink-0" />
+                    Nearest Responder: {snapshot.responderProfile.full_name}
+                  </span>
+                  <Badge variant={snapshot.responderProfile.responder_available ? 'safe' : 'muted'}>
+                    {snapshot.responderProfile.responder_available ? 'On-Call Nearby' : 'Off-Duty'}
+                  </Badge>
+                </div>
+                <p className="text-[11px] text-zinc-600">
+                  {snapshot.responderProfile.responder_unit} • {snapshot.responderProfile.location_label}
+                </p>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2.5">
               {currentUser.role === 'responder' &&
               activePopupAlert.type === 'incident' &&
               activePopupAlert.incident ? (
-                <Button
-                  variant="danger"
-                  className="min-h-[48px] flex-1 font-bold"
-                  disabled={popupActionBusy}
-                  onClick={() =>
-                    handleResponderQuickAccept(activePopupAlert.incident!.id, activePopupAlert.key)
-                  }
-                >
-                  {popupActionBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                  Accept &amp; Dispatch Now
-                </Button>
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <Button
+                    variant="danger"
+                    className="min-h-[48px] flex-1 font-bold"
+                    disabled={popupActionBusy}
+                    onClick={() =>
+                      handleResponderQuickAccept(activePopupAlert.incident!.id, activePopupAlert.key)
+                    }
+                  >
+                    {popupActionBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                    Accept &amp; Dispatch Now
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="min-h-[48px] sm:min-w-[120px]"
+                    onClick={() => dismissAlertKey(activePopupAlert.key)}
+                  >
+                    Acknowledge
+                  </Button>
+                </div>
               ) : (
-                <a
-                  href={`tel:${snapshot.seniorProfile.phone}`}
-                  className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#0A0A0A] px-4 py-2.5 text-sm font-bold text-white hover:bg-zinc-800 transition-colors"
-                >
-                  <PhoneCall className="h-4 w-4 shrink-0" />
-                  <span>Call {snapshot.seniorProfile.full_name} Now</span>
-                </a>
+                <>
+                  <div className="flex flex-col sm:flex-row gap-2.5">
+                    <a
+                      href={`tel:${snapshot.responderProfile.phone}`}
+                      className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-red-700 transition-colors"
+                    >
+                      <PhoneCall className="h-4 w-4 shrink-0" />
+                      <span>Call Responder ({snapshot.responderProfile.full_name})</span>
+                    </a>
+                    {!snapshot.incidents.some((inc) =>
+                      ['active', 'accepted', 'responding', 'arrived'].includes(inc.status)
+                    ) && (
+                      <Button
+                        variant="danger"
+                        className="min-h-[48px] flex-1 font-bold"
+                        disabled={popupActionBusy}
+                        onClick={() =>
+                          handleFamilyDispatchResponder(
+                            activePopupAlert.title,
+                            activePopupAlert.body,
+                            activePopupAlert.key
+                          )
+                        }
+                      >
+                        {popupActionBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Ambulance className="h-4 w-4 shrink-0" />}
+                        <span>Dispatch Responder Now</span>
+                      </Button>
+                    )}
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2.5">
+                    <a
+                      href={`tel:${snapshot.seniorProfile.phone}`}
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#0A0A0A] px-4 py-2 text-xs font-bold text-white hover:bg-zinc-800 transition-colors"
+                    >
+                      <PhoneCall className="h-3.5 w-3.5 shrink-0" />
+                      <span>Call {snapshot.seniorProfile.full_name}</span>
+                    </a>
+                    <Button
+                      variant="outline"
+                      className="min-h-[44px] sm:min-w-[120px]"
+                      onClick={() => dismissAlertKey(activePopupAlert.key)}
+                    >
+                      Acknowledge
+                    </Button>
+                  </div>
+                </>
               )}
-              <Button
-                variant="outline"
-                className="min-h-[48px] sm:min-w-[120px]"
-                onClick={() => dismissAlertKey(activePopupAlert.key)}
-              >
-                Acknowledge
-              </Button>
             </div>
           </div>
         </div>

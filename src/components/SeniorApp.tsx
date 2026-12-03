@@ -38,6 +38,7 @@ import {
   notifyFamilyAboutFraud,
   recordDailyCheckin,
   reportAmbientVoiceSuspicion,
+  reportFallDetectedAlert,
   submitFallAssessment,
   submitHomeSafetyAssessment,
   triggerEmergencyIncident,
@@ -232,6 +233,14 @@ export function SeniorApp({
         'അമ്മേ, വീണോ? നിങ്ങൾക്ക് കുഴപ്പമില്ലേ?',
         'Potential fall detected! Tap I Am Okay or Send SOS Now.'
       );
+      void reportFallDetectedAlert({
+        delaySeconds: fallCountdown,
+        source: 'Fall Sensor',
+      })
+        .then((res) => onSnapshotUpdate(res.snapshot))
+        .catch(() => {
+          // Non-blocking: local countdown continues cleanly
+        });
     }
     if (fallCountdown <= 0) {
       setFallCountdown(null);
@@ -382,6 +391,15 @@ export function SeniorApp({
           body: res.report.explanation,
           detail: res.report.malayalam_explanation,
         });
+      }
+      if (res.report.risk_level === 'High Risk' && !res.report.notified_family) {
+        try {
+          const notifiedRes = await notifyFamilyAboutFraud(res.report.id);
+          onSnapshotUpdate(notifiedRes.snapshot);
+          setLatestFraud((prev) => (prev ? { ...prev, notified_family: true } : prev));
+        } catch {
+          // Manual Notify Family button remains available
+        }
       }
       onNotify(`Scam analysis complete: ${res.report.risk_level} (${res.report.risk_score}/100)`);
     } catch (err) {

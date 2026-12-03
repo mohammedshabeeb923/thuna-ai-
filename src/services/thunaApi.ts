@@ -184,6 +184,7 @@ export function subscribeRealtimeUpdates(onUpdate: () => void): () => void {
     'med_logged',
     'pill_dispenser_event',
     'ambient_voice_alert',
+    'fall_detected',
     'fall_assessed',
     'home_safety_assessed',
     'responder_updated',
@@ -476,6 +477,38 @@ export async function reportAmbientVoiceSuspicion(payload: {
   }
 
   return serverRes;
+}
+
+export async function reportFallDetectedAlert(payload: {
+  delaySeconds?: number;
+  source?: string;
+}) {
+  const delaySeconds = payload.delaySeconds ?? 30;
+  const source = payload.source || 'Fall Sensor';
+  const title = 'URGENT: Potential Fall Detected';
+  const body = `${source} triggered on Lakshmi Amma’s phone (${delaySeconds}s check-in active before SOS escalation).`;
+
+  if (isSupabaseConfigured && supabase) {
+    await supabase.from('notification_logs').insert({
+      senior_id: DEMO_SENIOR_ID,
+      target_role: 'family',
+      category: 'fall_alert',
+      title,
+      body,
+      is_demo_notification: true,
+    });
+    void relayWhatsAppAlert({
+      eventType: 'FALL DETECTED',
+      title,
+      body,
+    });
+    return { snapshot: await fetchWorkspaceSnapshot() };
+  }
+
+  return apiFetch<{ snapshot: ThunaWorkspaceSnapshot }>('/api/fall-alert', {
+    method: 'POST',
+    body: JSON.stringify({ delaySeconds, source }),
+  });
 }
 
 export async function askMalayalamCompanion(payload: { message: string; context?: string }) {

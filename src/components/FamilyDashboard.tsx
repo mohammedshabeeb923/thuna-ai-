@@ -13,6 +13,7 @@ import {
   MessageSquare,
   Send,
   Loader2,
+  Ambulance,
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -24,10 +25,20 @@ import {
   getWhatsAppConfig,
   saveWhatsAppConfig,
   sendTestWhatsApp,
+  triggerEmergencyIncident,
   type WhatsAppConfigStatus,
 } from '@/services/thunaApi';
 
-export function FamilyDashboard({ snapshot }: { snapshot: ThunaWorkspaceSnapshot }) {
+export function FamilyDashboard({
+  snapshot,
+  onSnapshotUpdate,
+  onNotify,
+}: {
+  snapshot: ThunaWorkspaceSnapshot;
+  onSnapshotUpdate?: (next: ThunaWorkspaceSnapshot) => void;
+  onNotify?: (msg: string, isError?: boolean) => void;
+}) {
+  const [dispatchBusy, setDispatchBusy] = useState(false);
   const [waConfig, setWaConfig] = useState<WhatsAppConfigStatus | null>(null);
   const [waPhone, setWaPhone] = useState('');
   const [waApiKey, setWaApiKey] = useState('');
@@ -121,6 +132,28 @@ export function FamilyDashboard({ snapshot }: { snapshot: ThunaWorkspaceSnapshot
   const latestAmbientNotif = ambientNotifications[0];
   const latestAmbientReport = ambientReports[0];
 
+  async function handleQuickDispatchResponder(reason = 'Family requested urgent Community Responder assistance') {
+    setDispatchBusy(true);
+    try {
+      const res = await triggerEmergencyIncident({
+        incidentType: 'sos',
+        summary: reason,
+        latitude: snapshot.seniorProfile.latitude,
+        longitude: snapshot.seniorProfile.longitude,
+        locationNote: snapshot.seniorProfile.location_label,
+        isDemoSimulated: false,
+      });
+      if (res.snapshot) {
+        onSnapshotUpdate?.(res.snapshot);
+      }
+      onNotify?.(`Community Responder (${snapshot.responderProfile.full_name}) alerted immediately!`);
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : 'Failed to alert responder', true);
+    } finally {
+      setDispatchBusy(false);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       {/* Header */}
@@ -172,13 +205,22 @@ export function FamilyDashboard({ snapshot }: { snapshot: ThunaWorkspaceSnapshot
               )}
             </div>
 
-            <a
-              href={`tel:${snapshot.seniorProfile.phone}`}
-              className="inline-flex min-h-[44px] w-full sm:w-auto shrink-0 items-center justify-center gap-2 rounded-lg bg-[#0A0A0A] px-4 py-2.5 text-xs font-bold text-white hover:bg-zinc-800 transition-colors"
-            >
-              <PhoneCall className="h-4 w-4 shrink-0" />
-              <span>Call {snapshot.seniorProfile.full_name} Now</span>
-            </a>
+            <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto shrink-0">
+              <a
+                href={`tel:${snapshot.responderProfile.phone}`}
+                className="inline-flex min-h-[44px] w-full sm:w-auto shrink-0 items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-red-700 transition-colors"
+              >
+                <Ambulance className="h-4 w-4 shrink-0" />
+                <span>Call Responder</span>
+              </a>
+              <a
+                href={`tel:${snapshot.seniorProfile.phone}`}
+                className="inline-flex min-h-[44px] w-full sm:w-auto shrink-0 items-center justify-center gap-2 rounded-lg bg-[#0A0A0A] px-4 py-2.5 text-xs font-bold text-white hover:bg-zinc-800 transition-colors"
+              >
+                <PhoneCall className="h-4 w-4 shrink-0" />
+                <span>Call {snapshot.seniorProfile.full_name} Now</span>
+              </a>
+            </div>
           </CardContent>
         </Card>
       )}
@@ -239,6 +281,51 @@ export function FamilyDashboard({ snapshot }: { snapshot: ThunaWorkspaceSnapshot
           </CardContent>
         </Card>
       </div>
+
+      {/* Contact Community Responder Immediately */}
+      <Card className="border-zinc-300">
+        <CardContent className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Ambulance className="h-4 w-4 text-[#0A0A0A] shrink-0" />
+              <span className="text-sm font-extrabold text-[#0A0A0A]">
+                Rapid Community Responder • {snapshot.responderProfile.full_name}
+              </span>
+              <Badge variant={snapshot.responderProfile.responder_available ? 'safe' : 'muted'}>
+                {snapshot.responderProfile.responder_available ? 'On-Call Nearby' : 'Off-Duty'}
+              </Badge>
+            </div>
+            <p className="text-xs text-zinc-600">
+              {snapshot.responderProfile.responder_unit} • {snapshot.responderProfile.location_label}
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-2 w-full md:w-auto shrink-0">
+            <a
+              href={`tel:${snapshot.responderProfile.phone}`}
+              className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#0A0A0A] px-4 py-2.5 text-xs font-bold text-white hover:bg-zinc-800 transition-colors"
+            >
+              <PhoneCall className="h-4 w-4 shrink-0" />
+              <span>Call Responder ({snapshot.responderProfile.phone})</span>
+            </a>
+            {activeIncidents.length > 0 ? (
+              <Badge variant="danger" className="min-h-[44px] px-3.5 justify-center text-xs">
+                Responder Alerted • {activeIncidents[0].status.toUpperCase()}
+              </Badge>
+            ) : (
+              <Button
+                variant="danger"
+                className="min-h-[44px] w-full sm:w-auto"
+                disabled={dispatchBusy}
+                onClick={() => handleQuickDispatchResponder()}
+              >
+                {dispatchBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Ambulance className="h-4 w-4" />}
+                <span>Dispatch Responder Now</span>
+              </Button>
+            )}
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Active Emergency Alerts & Full Timelines */}
       <Card className={activeIncidents.length > 0 ? 'border-2 border-red-600' : ''}>
