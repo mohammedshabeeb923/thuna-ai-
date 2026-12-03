@@ -676,8 +676,11 @@ function companionRuleBased(message) {
   };
 }
 
+let lastAiError = null;
+let lastAiProvider = null;
+
 async function callServerGeminiJson(prompt, imageBase64 = null, imageMime = null) {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) return null;
 
   const contentParts = [{ type: 'text', text: prompt }];
@@ -685,42 +688,56 @@ async function callServerGeminiJson(prompt, imageBase64 = null, imageMime = null
     contentParts.push({ type: 'image', data: imageBase64, mime_type: imageMime });
   }
 
-  // Primary: Interactions API (gemini-4-hydrogen)
-  try {
-    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-      },
-      body: JSON.stringify({
-        model: 'gemini-4-hydrogen',
-        input: imageBase64 ? [{ type: 'user_input', content: contentParts }] : prompt,
-        generation_config: { temperature: 0.3 },
-      }),
-    });
+  const interactionsModels = [
+    { model: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite (Secure Server API)' },
+    { model: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite (Secure Server API)' },
+    { model: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (Secure Server API)' },
+    ...(imageBase64 ? [] : [{ model: 'gemma-4-26b-a4b-it', label: 'Gemma 4 26B (Secure Server API)' }]),
+  ];
 
-    if (res.ok) {
-      const data = await res.json();
-      const outputs = (data?.steps || []).filter((s) => s.type === 'model_output');
-      const rawText =
-        data?.output_text ||
-        outputs[outputs.length - 1]?.content?.find((c) => c.type === 'text')?.text ||
-        '';
-      const match = rawText.match(/\{[\s\S]*\}/);
-      const cleaned = (match ? match[0] : rawText).trim();
-      if (cleaned) {
-        return { parsed: JSON.parse(cleaned), provider: 'Gemini 4 Hydrogen (Secure Server API)' };
+  // Primary: Interactions API v1 (with automatic multi-model fallback across Free Tier quotas)
+  for (const candidate of interactionsModels) {
+    try {
+      const res = await fetch('https://generativelanguage.googleapis.com/v1/interactions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        signal: AbortSignal.timeout(12000),
+        body: JSON.stringify({
+          model: candidate.model,
+          input: imageBase64 ? [{ type: 'user_input', content: contentParts }] : prompt,
+          generation_config: { temperature: 0.3 },
+        }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        const outputs = (data?.steps || []).filter((s) => s.type === 'model_output');
+        const rawText =
+          data?.output_text ||
+          outputs[outputs.length - 1]?.content?.find((c) => c.type === 'text')?.text ||
+          '';
+        const match = rawText.match(/\{[\s\S]*\}/);
+        const cleaned = (match ? match[0] : rawText).trim();
+        if (cleaned) {
+          lastAiError = null;
+          lastAiProvider = candidate.label;
+          return { parsed: JSON.parse(cleaned), provider: candidate.label };
+        }
+      } else {
+        const errText = await res.text().catch(() => '');
+        lastAiError = `${candidate.model} HTTP ${res.status}: ${errText.slice(0, 140)}`;
+        console.error(`Interactions API ${candidate.model} ${res.status}: ${errText.slice(0, 180)}`);
       }
-    } else {
-      const errText = await res.text().catch(() => '');
-      console.error(`Interactions API ${res.status}: ${errText.slice(0, 180)}`);
+    } catch (err) {
+      lastAiError = `${candidate.model}: ${err instanceof Error ? err.message : 'Request failed'}`;
+      console.error(`Interactions API ${candidate.model} failed:`, lastAiError);
     }
-  } catch (err) {
-    console.error('Interactions API failed, trying generateContent fallback:', err?.message);
   }
 
-  // Secondary: generateContent (gemini-flash-latest) for standard AI Studio keys
+  // Secondary: generateContent (gemini-flash-latest)
   const gcParts = [{ text: prompt }];
   if (imageBase64 && imageMime) {
     gcParts.push({ inline_data: { mime_type: imageMime, data: imageBase64 } });
@@ -733,6 +750,7 @@ async function callServerGeminiJson(prompt, imageBase64 = null, imageMime = null
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(12000),
       body: JSON.stringify({
         contents: [{ role: 'user', parts: gcParts }],
         generationConfig: {
@@ -745,6 +763,7 @@ async function callServerGeminiJson(prompt, imageBase64 = null, imageMime = null
 
   if (!gcRes.ok) {
     const errText = await gcRes.text().catch(() => '');
+    lastAiError = `gemini-flash-latest HTTP ${gcRes.status}: ${errText.slice(0, 140)}`;
     console.error(`Gemini generateContent ${gcRes.status}: ${errText.slice(0, 180)}`);
     throw new Error(`Gemini HTTP ${gcRes.status}`);
   }
@@ -753,7 +772,9 @@ async function callServerGeminiJson(prompt, imageBase64 = null, imageMime = null
   const gcText = gcData?.candidates?.[0]?.content?.parts?.[0]?.text || '';
   const match = gcText.match(/\{[\s\S]*\}/);
   const cleaned = (match ? match[0] : gcText).trim();
-  return { parsed: JSON.parse(cleaned), provider: 'Gemini Flash (Secure Server API)' };
+  lastAiError = null;
+  lastAiProvider = 'Gemini Flash (Secure Server API)';
+  return { parsed: JSON.parse(cleaned), provider: lastAiProvider };
 }
 
 function readJsonBody(req) {
@@ -923,7 +944,9 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         ok: true,
         db: 'sqlite',
-        geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+        geminiConfigured: Boolean(String(process.env.GEMINI_API_KEY || '').trim()),
+        lastAiProvider,
+        lastAiError,
       });
     }
 
@@ -1402,51 +1425,54 @@ Return JSON ONLY:
     if (req.method === 'POST' && pathname === '/api/ai/tts') {
       const { text = '', style = 'warm, gentle, clear Kerala Malayalam elder-friendly voice' } =
         await readJsonBody(req);
-      const apiKey = process.env.GEMINI_API_KEY;
+      const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
       if (!apiKey) {
         return sendJson(res, 200, { audioBase64: null, fallback: true, provider: 'browser-fallback' });
       }
-      const ttsRes = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        body: JSON.stringify({
-          model: 'gemini-3.8-flash-tts',
-          input: [
-            {
-              type: 'user_input',
-              content: [
-                {
-                  type: 'text',
-                  text,
-                  annotations: [{ type: 'speech_metadata', style }],
-                },
-              ],
-            },
-          ],
-          response_format: { type: 'audio' },
-          generation_config: { speech_config: [{ voice: 'Kore' }] },
-        }),
-      });
-      if (!ttsRes.ok) {
-        return sendJson(res, 502, { error: `Gemini TTS HTTP ${ttsRes.status}`, fallback: true });
+      let lastTtsStatus = 502;
+      for (const ttsModel of ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']) {
+        const ttsRes = await fetch('https://generativelanguage.googleapis.com/v1/interactions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
+          signal: AbortSignal.timeout(12000),
+          body: JSON.stringify({
+            model: ttsModel,
+            input: [
+              {
+                type: 'user_input',
+                content: [
+                  {
+                    type: 'text',
+                    text,
+                    annotations: [{ type: 'speech_metadata', style }],
+                  },
+                ],
+              },
+            ],
+            response_format: { type: 'audio' },
+            generation_config: { speech_config: [{ voice: 'Kore' }] },
+          }),
+        });
+        lastTtsStatus = ttsRes.status;
+        if (!ttsRes.ok) continue;
+        const ttsData = await ttsRes.json();
+        const outputs = (ttsData?.steps || []).filter((s) => s.type === 'model_output');
+        const audioPart = outputs
+          .flatMap((o) => o.content || [])
+          .find((c) => c.type === 'audio' && c.data);
+        const b64 = ttsData?.output_audio?.data || audioPart?.data;
+        if (b64) {
+          return sendJson(res, 200, {
+            audioBase64: b64,
+            mimeType: ttsData?.output_audio?.mime_type || audioPart?.mime_type || 'audio/wav',
+            provider: ttsModel,
+          });
+        }
       }
-      const ttsData = await ttsRes.json();
-      const outputs = (ttsData?.steps || []).filter((s) => s.type === 'model_output');
-      const audioPart = outputs
-        .flatMap((o) => o.content || [])
-        .find((c) => c.type === 'audio' && c.data);
-      const b64 = ttsData?.output_audio?.data || audioPart?.data;
-      if (!b64) {
-        return sendJson(res, 502, { error: 'No audio returned by Gemini TTS', fallback: true });
-      }
-      return sendJson(res, 200, {
-        audioBase64: b64,
-        mimeType: ttsData?.output_audio?.mime_type || audioPart?.mime_type || 'audio/wav',
-        provider: 'gemini-3.8-flash-tts',
-      });
+      return sendJson(res, 502, { error: `Gemini TTS HTTP ${lastTtsStatus}`, fallback: true });
     }
 
     // Daily Check-in
