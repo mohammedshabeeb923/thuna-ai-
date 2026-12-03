@@ -116,6 +116,11 @@ export default function App() {
   const handleLogout = () => {
     setCurrentUser(null);
     window.localStorage.removeItem(SESSION_STORAGE_KEY);
+    try {
+      window.sessionStorage.removeItem('thuna_senior_greeted');
+    } catch {
+      // Ignore storage error
+    }
   };
 
   const activePopupAlert = useMemo(() => {

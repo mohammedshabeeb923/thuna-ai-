@@ -96,10 +96,12 @@ export function SeniorApp({
     {
       id: 'init',
       role: 'assistant',
-      text: 'നമസ്കാരം ലക്ഷ്മി അമ്മേ! ഞാൻ തുണയാണ്. മലയാളത്തിലോ ഇംഗ്ലീഷിലോ മംഗ്ലീഷിലോ ചോദിക്കാം.',
+      text: 'നമസ്കാരം ലക്ഷ്മി അമ്മേ! ഇന്ന് സുഖമാണോ? രാവിലത്തെ മരുന്ന് കഴിച്ചോ? എന്തെങ്കിലും സഹായം വേണോ?',
       reply: {
-        replyMl: 'നമസ്കാരം ലക്ഷ്മി അമ്മേ! ഞാൻ തുണയാണ്. മലയാളത്തിലോ ഇംഗ്ലീഷിലോ മംഗ്ലീഷിലോ ചോദിക്കാം.',
-        replyEn: 'Hello Lakshmi Amma! I am Thuna. Ask in Malayalam, English, or Manglish anytime.',
+        replyMl:
+          'നമസ്കാരം ലക്ഷ്മി അമ്മേ! ഇന്ന് സുഖമാണോ? രാവിലത്തെ മരുന്ന് കഴിച്ചോ? എന്തെങ്കിലും സഹായം വേണോ?',
+        replyEn:
+          'Hello Lakshmi Amma! How are you feeling today? Did you take your medicine, or do you need any help?',
         intent: 'general',
         suggestSos: false,
         suggestScamCheck: false,
@@ -148,9 +150,15 @@ export function SeniorApp({
   const ambientBusyRef = useRef(false);
 
   // Power-Button Digital Assistant Pop-Over, Phone Accelerometer Fall Detection & Wearable Check-In
-  const [assistOpen, setAssistOpen] = useState(() =>
-    typeof window !== 'undefined' ? window.location.search.includes('assist=1') : false
-  );
+  const [assistOpen, setAssistOpen] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    if (window.location.search.includes('assist=1')) return true;
+    try {
+      return !window.sessionStorage.getItem('thuna_senior_greeted');
+    } catch {
+      return true;
+    }
+  });
   const [phoneMotionArmed, setPhoneMotionArmed] = useState(false);
   const [liveGForce, setLiveGForce] = useState('1.00');
   const [tapAnywhereArmed, setTapAnywhereArmed] = useState(false);
@@ -170,6 +178,27 @@ export function SeniorApp({
     ['active', 'accepted', 'responding', 'arrived'].includes(inc.status)
   );
   const latestCheckin = snapshot.checkins[0];
+
+  // Proactive greeting & wellness question on initial Senior entry
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let alreadyGreeted = false;
+    try {
+      alreadyGreeted = Boolean(window.sessionStorage.getItem('thuna_senior_greeted'));
+      if (!alreadyGreeted) {
+        window.sessionStorage.setItem('thuna_senior_greeted', '1');
+      }
+    } catch {
+      // Ignore storage failures
+    }
+    if (!alreadyGreeted || window.location.search.includes('assist=1')) {
+      playChime('chime');
+      void speakAssistantResponse(
+        'നമസ്കാരം ലക്ഷ്മി അമ്മേ! ഇന്ന് സുഖമാണോ? രാവിലത്തെ മരുന്ന് കഴിച്ചോ? എന്തെങ്കിലും സഹായം വേണോ?',
+        'Hello Lakshmi Amma! How are you feeling today? Did you take your medicine, or do you need any help?'
+      );
+    }
+  }, []);
 
   // Power-Button Assist shortcut (Alt + A) and side-menu trigger
   useEffect(() => {
@@ -1928,9 +1957,10 @@ export function SeniorApp({
             <div className="px-4 pb-4 pt-2 space-y-2.5 bg-white">
               <div className="flex flex-nowrap gap-1.5 overflow-x-auto pb-0.5">
                 {[
-                  'എനിക്ക് സുഖമാണ്',
+                  'എനിക്ക് സുഖമാണ് (I am fine)',
+                  'രാവിലത്തെ മരുന്ന് കഴിച്ചു (Took medicine)',
+                  'എനിക്ക് സഹായം വേണം (Need help)',
                   'KSEB message fake aano?',
-                  'BP gulika eppozha?',
                 ].map((q) => (
                   <button
                     key={q}
