@@ -1051,6 +1051,136 @@ Return JSON ONLY:
       return sendJson(res, 200, { snapshot: getSnapshot() });
     }
 
+    // Ambient Voice Suspicion Detection -> Auto-Notify Family
+    if (req.method === 'POST' && pathname === '/api/ambient-alert') {
+      const { transcript = '', sourceMode = 'ambient_mic' } = await readJsonBody(req);
+      if (!transcript.trim()) {
+        return sendJson(res, 400, { error: 'Transcript required' });
+      }
+
+      const lower = transcript.toLowerCase();
+      const isDistress = ['help', 'fell', 'fall', 'pain', 'dizzy', 'സഹായം', 'സഹായിക്കൂ', 'വീണു', 'വേദന'].some((k) =>
+        lower.includes(k)
+      );
+
+      let analysis = null;
+      try {
+        const prompt = `Analyze this live ambient microphone transcript heard near an elderly citizen in Kerala for fraud coercion or personal distress:
+Transcript: "${transcript}"
+Return JSON ONLY:
+{
+  "isSuspicious": boolean,
+  "riskScore": integer 0-100,
+  "riskLevel": "Safe" | "Suspicious" | "High Risk",
+  "category": string,
+  "explanation": string,
+  "malayalamExplanation": string,
+  "indicators": string[],
+  "recommendedAction": string
+}`;
+        const resObj = await callServerGeminiJson(prompt);
+        const ai = resObj?.parsed;
+        if (ai && typeof ai.riskScore === 'number') {
+          analysis = {
+            isSuspicious: Boolean(ai.isSuspicious ?? ai.riskScore >= 55),
+            riskScore: Math.max(0, Math.min(100, Math.round(ai.riskScore))),
+            riskLevel: ai.riskLevel || (ai.riskScore >= 70 ? 'High Risk' : 'Suspicious'),
+            category: `Ambient Voice: ${ai.category || 'Suspicious Speech'}`,
+            explanation: ai.explanation || `Detected suspicious spoken audio: "${transcript}"`,
+            malayalamExplanation:
+              ai.malayalamExplanation ||
+              'ശ്രദ്ധിക്കുക: സംശയാസ്പദമായ സംഭാഷണം കണ്ടെത്തി. കുടുംബത്തെ അറിയിച്ചിട്ടുണ്ട്.',
+            indicators: Array.isArray(ai.indicators) ? ai.indicators : [`Spoken phrase: "${transcript}"`],
+            recommendedAction: ai.recommendedAction || 'Do not share OTP or transfer money; family has been alerted.',
+            aiProvider: resObj.provider,
+          };
+        }
+      } catch {
+        analysis = null;
+      }
+
+      if (!analysis) {
+        const fallback = analyzeScamRuleBased(transcript, null);
+        const distressScore = isDistress ? 90 : fallback.riskScore;
+        const level = distressScore >= 70 ? 'High Risk' : distressScore >= 35 ? 'Suspicious' : 'Safe';
+        analysis = {
+          isSuspicious: isDistress || distressScore >= 35,
+          riskScore: distressScore,
+          riskLevel: level,
+          category: isDistress
+            ? 'Ambient Voice: Possible Distress / Help Call'
+            : `Ambient Voice: ${fallback.category}`,
+          explanation: isDistress
+            ? `Distress phrase detected in ambient audio: "${transcript}"`
+            : fallback.explanation,
+          malayalamExplanation: isDistress
+            ? 'അമ്മേ, സഹായം ആവശ്യമുണ്ടോ? കുടുംബത്തെ ഉടൻ അറിയിച്ചിട്ടുണ്ട്.'
+            : fallback.malayalamExplanation,
+          indicators: isDistress
+            ? [`Detected spoken distress phrase: "${transcript}"`]
+            : fallback.indicators,
+          recommendedAction: isDistress
+            ? 'Call Lakshmi Amma immediately or check Emergency SOS.'
+            : fallback.recommendedAction,
+          aiProvider: process.env.GEMINI_API_KEY
+            ? 'Rule-Based Fallback (AI API temporarily unavailable)'
+            : fallback.aiProvider,
+        };
+      }
+
+      const id = uuid();
+      const ts = nowIso();
+      db.prepare(
+        `insert into fraud_reports (
+          id, senior_id, input_type, raw_content, image_name, risk_score,
+          risk_level, category, explanation, malayalam_explanation,
+          indicators, recommended_action, ai_provider, notified_family, created_at
+        ) values (?, ?, 'text', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        id,
+        DEMO_SENIOR_ID,
+        `[Ambient Voice • ${sourceMode}] ${transcript}`,
+        null,
+        analysis.riskScore,
+        analysis.riskLevel,
+        analysis.category,
+        analysis.explanation,
+        analysis.malayalamExplanation,
+        JSON.stringify(analysis.indicators),
+        analysis.recommendedAction,
+        analysis.aiProvider,
+        analysis.isSuspicious ? 1 : 0,
+        ts
+      );
+
+      if (analysis.isSuspicious) {
+        db.prepare(
+          'insert into notification_logs (id, senior_id, target_role, category, title, body, is_demo_notification, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)'
+        ).run(
+          uuid(),
+          DEMO_SENIOR_ID,
+          'family',
+          'ambient_voice',
+          `URGENT: Ambient Voice Suspicion (${analysis.riskLevel})`,
+          `Heard near Amma's phone: "${transcript}" — ${analysis.explanation}`,
+          1,
+          ts
+        );
+      }
+
+      broadcastUpdate('ambient_voice_alert', { id, isSuspicious: analysis.isSuspicious });
+      const created = db.prepare('select * from fraud_reports where id = ?').get(id);
+      return sendJson(res, 201, {
+        isSuspicious: analysis.isSuspicious,
+        report: {
+          ...created,
+          indicators: JSON.parse(created.indicators),
+          notified_family: Boolean(created.notified_family),
+        },
+        snapshot: getSnapshot(),
+      });
+    }
+
     // Malayalam / English / Manglish AI Companion
     if (req.method === 'POST' && pathname === '/api/companion') {
       const { message = '', context = '' } = await readJsonBody(req);

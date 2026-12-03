@@ -126,6 +126,7 @@ export function subscribeRealtimeUpdates(onUpdate: () => void): () => void {
     'med_updated',
     'med_logged',
     'pill_dispenser_event',
+    'ambient_voice_alert',
     'fall_assessed',
     'home_safety_assessed',
     'responder_updated',
@@ -347,6 +348,64 @@ export async function notifyFamilyAboutFraud(reportId: string) {
   return apiFetch<{ snapshot: ThunaWorkspaceSnapshot }>(`/api/fraud-reports/${reportId}/notify`, {
     method: 'POST',
   });
+}
+
+export async function reportAmbientVoiceSuspicion(payload: {
+  transcript: string;
+  sourceMode?: 'ambient_mic' | 'demo_audio';
+}) {
+  const serverRes = await apiFetch<{
+    isSuspicious: boolean;
+    report: FraudReport;
+    snapshot: ThunaWorkspaceSnapshot;
+  }>('/api/ambient-alert', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+
+  if (isSupabaseConfigured && supabase) {
+    const r = serverRes.report;
+    const { data: inserted, error } = await supabase
+      .from('fraud_reports')
+      .insert({
+        senior_id: DEMO_SENIOR_ID,
+        input_type: 'text',
+        raw_content: r.raw_content,
+        image_name: null,
+        risk_score: r.risk_score,
+        risk_level: r.risk_level,
+        category: r.category,
+        explanation: r.explanation,
+        malayalam_explanation: r.malayalam_explanation,
+        indicators: r.indicators,
+        recommended_action: r.recommended_action,
+        ai_provider: r.ai_provider,
+        notified_family: serverRes.isSuspicious,
+      })
+      .select('*')
+      .single();
+
+    if (error || !inserted) throw new Error(error?.message || 'Failed to save ambient alert to Supabase');
+
+    if (serverRes.isSuspicious) {
+      await supabase.from('notification_logs').insert({
+        senior_id: DEMO_SENIOR_ID,
+        target_role: 'family',
+        category: 'ambient_voice',
+        title: `URGENT: Ambient Voice Suspicion (${r.risk_level})`,
+        body: `Heard near Amma's phone: "${payload.transcript}" — ${r.explanation}`,
+        is_demo_notification: true,
+      });
+    }
+
+    return {
+      isSuspicious: serverRes.isSuspicious,
+      report: inserted as FraudReport,
+      snapshot: await fetchWorkspaceSnapshot(),
+    };
+  }
+
+  return serverRes;
 }
 
 export async function askMalayalamCompanion(payload: { message: string; context?: string }) {

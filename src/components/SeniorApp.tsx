@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertOctagon,
   MessageSquare,
@@ -22,6 +22,7 @@ import {
   X,
   Sparkles,
   Box,
+  Radio,
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -36,6 +37,7 @@ import {
   logMedicationAction,
   notifyFamilyAboutFraud,
   recordDailyCheckin,
+  reportAmbientVoiceSuspicion,
   submitFallAssessment,
   submitHomeSafetyAssessment,
   triggerEmergencyIncident,
@@ -45,6 +47,7 @@ import {
 import {
   connectWearableBleSensor,
   isSpeechRecognitionAvailable,
+  isSuspiciousAmbientSpeech,
   playChime,
   speakAssistantResponse,
   startVoiceRecognition,
@@ -130,6 +133,18 @@ export function SeniorApp({
     snapshot.medicationSchedules[0]?.id || ''
   );
   const [showWebhookInfo, setShowWebhookInfo] = useState(false);
+
+  // Ambient Voice Threat Detection (Explicit Opt-In)
+  const [ambientArmed, setAmbientArmed] = useState(false);
+  const [ambientTranscript, setAmbientTranscript] = useState('');
+  const [ambientBusy, setAmbientBusy] = useState(false);
+  const [ambientStatusNote, setAmbientStatusNote] = useState(
+    'Off • Tap to arm continuous scam & distress listening'
+  );
+  const [ambientAlertBanner, setAmbientAlertBanner] = useState<string | null>(null);
+  const ambientRecognizerRef = useRef<{ stop: () => void } | null>(null);
+  const ambientLastAlertRef = useRef<number>(0);
+  const ambientBusyRef = useRef(false);
 
   // Power-Button Digital Assistant Pop-Over, Phone Accelerometer Fall Detection & Wearable Check-In
   const [assistOpen, setAssistOpen] = useState(() =>
@@ -544,6 +559,107 @@ export function SeniorApp({
     }
   }
 
+  async function handleAmbientDetection(
+    transcript: string,
+    sourceMode: 'ambient_mic' | 'demo_audio'
+  ) {
+    const cleaned = transcript.trim();
+    if (!cleaned || ambientBusyRef.current) return;
+    const now = Date.now();
+    if (sourceMode === 'ambient_mic' && now - ambientLastAlertRef.current < 4500) {
+      return;
+    }
+    ambientLastAlertRef.current = now;
+    ambientBusyRef.current = true;
+    setAmbientTranscript(cleaned);
+    setAmbientBusy(true);
+    setAmbientStatusNote('Analyzing suspicious speech & notifying family...');
+    try {
+      const res = await reportAmbientVoiceSuspicion({
+        transcript: cleaned,
+        sourceMode,
+      });
+      onSnapshotUpdate(res.snapshot);
+      if (res.isSuspicious) {
+        playChime('alert');
+        const warningMl =
+          'ശ്രദ്ധിക്കുക! സംശയാസ്പദമായ സംസാരം കണ്ടെത്തി. കുടുംബത്തെ ഉടൻ അറിയിച്ചിട്ടുണ്ട്.';
+        const warningEn = res.report.explanation;
+        setAmbientAlertBanner(
+          `${res.report.category} (${res.report.risk_level}) — Family alerted automatically.`
+        );
+        setAmbientStatusNote(
+          ambientArmed
+            ? 'Family Alerted • Listening continues'
+            : 'Family Alerted automatically'
+        );
+        onNotify(
+          `Ambient Voice Alert: ${res.report.category} — Family notified immediately!`,
+          true
+        );
+        void speakAssistantResponse(warningMl, warningEn);
+      } else {
+        setAmbientStatusNote(
+          ambientArmed
+            ? 'Listening continuously (ml-IN / en-IN)...'
+            : 'Safe • No threat detected'
+        );
+      }
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Ambient analysis failed', true);
+      setAmbientStatusNote(
+        ambientArmed ? 'Listening continuously (ml-IN / en-IN)...' : 'Off • Tap to arm'
+      );
+    } finally {
+      ambientBusyRef.current = false;
+      setAmbientBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!ambientArmed) {
+      ambientRecognizerRef.current?.stop();
+      ambientRecognizerRef.current = null;
+      return;
+    }
+
+    if (!isSpeechRecognitionAvailable()) {
+      setAmbientArmed(false);
+      setAmbientStatusNote('Live mic unsupported in this browser — use Demo Audio triggers below');
+      onNotify(
+        'Browser speech recognition is unavailable here. Use the Demo Ambient Audio triggers below.',
+        true
+      );
+      return;
+    }
+
+    setAmbientStatusNote('Listening continuously (ml-IN / en-IN)...');
+    const handle = startVoiceRecognition({
+      lang: 'ml-IN',
+      continuous: true,
+      onResult: (transcript, isFinal) => {
+        setAmbientTranscript(transcript);
+        if (isSuspiciousAmbientSpeech(transcript) && (isFinal || transcript.trim().length >= 14)) {
+          void handleAmbientDetection(transcript, 'ambient_mic');
+        }
+      },
+      onError: (msg) => {
+        setAmbientStatusNote(`Mic issue: ${msg}`);
+        setAmbientArmed(false);
+      },
+      onEnd: () => {
+        setAmbientArmed(false);
+      },
+    });
+
+    ambientRecognizerRef.current = handle;
+    return () => {
+      handle?.stop();
+      ambientRecognizerRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ambientArmed]);
+
   return (
     <div className="mx-auto max-w-4xl space-y-5 sm:space-y-6 pb-24">
       {/* Sub-tab Back Navigation only (clean top on Senior Home) */}
@@ -674,6 +790,121 @@ export function SeniorApp({
                     onClick={() => handleWearableCheckin('ble')}
                   >
                     Pair BLE Sensor
+                  </Button>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Ambient Voice Threat Detection Card */}
+          <Card className={ambientAlertBanner ? 'border-2 border-red-600' : 'border border-zinc-200'}>
+            <CardContent className="p-4 sm:p-5 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Radio className={`h-4 w-4 shrink-0 ${ambientArmed ? 'text-emerald-700 animate-pulse' : 'text-[#0A0A0A]'}`} />
+                    <span className="text-sm font-extrabold text-[#0A0A0A]">
+                      Ambient Voice Guard (ചുറ്റുപാടുമുള്ള ശബ്ദ സുരക്ഷ)
+                    </span>
+                    <Badge
+                      variant={
+                        ambientAlertBanner ? 'danger' : ambientArmed ? 'safe' : 'outline'
+                      }
+                    >
+                      {ambientAlertBanner
+                        ? 'Suspicion Alert Sent'
+                        : ambientArmed
+                        ? 'Listening Live'
+                        : 'Standby'}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-zinc-600">
+                    Explicit opt-in only • Listens for phone scam pressure (OTP, KSEB, Digital Arrest) or distress cries and alerts family automatically.
+                  </p>
+                </div>
+
+                <Button
+                  size="sm"
+                  variant={ambientArmed ? 'danger' : 'default'}
+                  className="min-h-[44px] w-full sm:w-auto shrink-0"
+                  disabled={ambientBusy}
+                  onClick={() => {
+                    if (ambientArmed) {
+                      setAmbientArmed(false);
+                      setAmbientStatusNote('Stopped • Tap to arm continuous scam & distress listening');
+                    } else {
+                      setAmbientAlertBanner(null);
+                      setAmbientArmed(true);
+                    }
+                  }}
+                >
+                  {ambientArmed ? (
+                    <>
+                      <MicOff className="h-4 w-4 shrink-0" />
+                      Listening • Tap to Stop
+                    </>
+                  ) : (
+                    <>
+                      <Mic className="h-4 w-4 shrink-0" />
+                      Arm Ambient Voice Guard
+                    </>
+                  )}
+                </Button>
+              </div>
+
+              {(ambientArmed || ambientTranscript || ambientAlertBanner) && (
+                <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-[#0A0A0A]">{ambientStatusNote}</span>
+                    {ambientBusy && <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-600" />}
+                  </div>
+                  {ambientTranscript && (
+                    <p className="text-xs text-zinc-700 italic break-words">
+                      Heard: &ldquo;{ambientTranscript}&rdquo;
+                    </p>
+                  )}
+                  {ambientAlertBanner && (
+                    <p className="text-xs font-bold text-red-700">
+                      {ambientAlertBanner}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div className="pt-1 border-t border-zinc-100 space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                  Demo Ambient Audio (for noisy rooms)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="min-h-[44px] w-full justify-start text-left"
+                    disabled={ambientBusy}
+                    onClick={() =>
+                      handleAmbientDetection(
+                        'Sir your KSEB power will be disconnected tonight unless you share the OTP and UPI PIN immediately',
+                        'demo_audio'
+                      )
+                    }
+                  >
+                    <ShieldAlert className="h-4 w-4 shrink-0 text-red-600" />
+                    <span>Simulate Speakerphone Scam</span>
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="min-h-[44px] w-full justify-start text-left"
+                    disabled={ambientBusy}
+                    onClick={() =>
+                      handleAmbientDetection(
+                        'അയ്യോ വീണുപോയി, വേഗം സഹായിക്കണേ, നെഞ്ച് വേദന ഉണ്ട്',
+                        'demo_audio'
+                      )
+                    }
+                  >
+                    <AlertOctagon className="h-4 w-4 shrink-0 text-amber-700" />
+                    <span>Simulate Distress Cry</span>
                   </Button>
                 </div>
               </div>

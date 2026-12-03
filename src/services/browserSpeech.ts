@@ -52,6 +52,7 @@ export function isSpeechRecognitionAvailable(): boolean {
 
 export function startVoiceRecognition(options: {
   lang?: string;
+  continuous?: boolean;
   onResult: (transcript: string, isFinal: boolean) => void;
   onError: (message: string) => void;
   onEnd: () => void;
@@ -85,13 +86,15 @@ export function startVoiceRecognition(options: {
 
   let activeRec: RecType | null = null;
   let retriedEn = false;
+  let stoppedManually = false;
 
   const launch = (langCode: string) => {
+    if (stoppedManually) return;
     const rec = new RecCtor();
     activeRec = rec;
     rec.lang = langCode;
     rec.interimResults = true;
-    rec.continuous = false;
+    rec.continuous = Boolean(options.continuous);
 
     rec.onresult = (event) => {
       let text = '';
@@ -109,10 +112,17 @@ export function startVoiceRecognition(options: {
         launch('en-IN');
         return;
       }
+      if (options.continuous && e.error === 'no-speech' && !stoppedManually) {
+        return;
+      }
       options.onError(e.error || 'Voice recognition error');
     };
 
     rec.onend = () => {
+      if (options.continuous && !stoppedManually) {
+        setTimeout(() => launch(retriedEn ? 'en-IN' : langCode), 250);
+        return;
+      }
       if (!retriedEn || langCode !== 'ml-IN') {
         options.onEnd();
       }
@@ -128,6 +138,7 @@ export function startVoiceRecognition(options: {
   launch(options.lang || 'ml-IN');
   return {
     stop: () => {
+      stoppedManually = true;
       try {
         activeRec?.stop();
       } catch {
@@ -135,6 +146,40 @@ export function startVoiceRecognition(options: {
       }
     },
   };
+}
+
+export function isSuspiciousAmbientSpeech(transcript: string): boolean {
+  const lower = (transcript || '').toLowerCase();
+  const triggerKeywords = [
+    'kseb',
+    'disconnect',
+    'otp',
+    'pin',
+    'upi',
+    'transfer',
+    'bank',
+    'police',
+    'cbi',
+    'arrest',
+    'parcel',
+    'customs',
+    'kyc',
+    'urgent',
+    'help',
+    'fell',
+    'fall',
+    'pain',
+    'dizzy',
+    'സഹായം',
+    'സഹായിക്കൂ',
+    'വീണു',
+    'വേദന',
+    'വ്യാജ',
+    'കറന്റ്',
+    'അറസ്റ്റ്',
+    'പണം',
+  ];
+  return triggerKeywords.some((k) => lower.includes(k));
 }
 
 // Speaks Malayalam via Gemini 3.8 TTS if configured, else native ml-IN voice,
