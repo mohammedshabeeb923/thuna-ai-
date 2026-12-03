@@ -7,6 +7,8 @@ import {
   AlertCircle,
   Loader2,
   X,
+  Menu,
+  Power,
 } from 'lucide-react';
 import { ThunaLogo } from '@/components/ThunaLogo';
 import { Button } from '@/components/ui/button';
@@ -40,7 +42,8 @@ export default function App() {
   const [loadError, setLoadError] = useState('');
   const [toast, setToast] = useState<{ msg: string; isError: boolean } | null>(null);
 
-  // Admin Reset Modal
+  // Side Hamburger Drawer & Admin Reset Modal
+  const [menuOpen, setMenuOpen] = useState(false);
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [adminPin, setAdminPin] = useState('');
   const [resetBusy, setResetBusy] = useState(false);
@@ -134,45 +137,35 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-white text-[#0A0A0A] flex flex-col">
-      {/* Crisp Monochrome Header */}
-      <header className="sm:sticky sm:top-0 z-40 border-b border-zinc-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto max-w-6xl px-3 sm:px-4 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-          <div className="flex items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <ThunaLogo size={36} className="shrink-0" />
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-base font-extrabold tracking-tight font-malayalam truncate">
-                    THUNA AI (തുണ)
-                  </span>
-                  <Badge variant="default" className="uppercase shrink-0">
-                    {currentUser?.role}
-                  </Badge>
-                </div>
-                <p className="text-xs text-zinc-500 truncate">
-                  {currentUser?.full_name} •{' '}
-                  {snapshot?.backendMode === 'supabase' ? 'Supabase Live' : 'SQLite Mode'}
-                </p>
+      {/* Ultra-Clean Monochrome Header with Side Hamburger */}
+      <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white/95 backdrop-blur">
+        <div className="mx-auto max-w-6xl px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ThunaLogo size={36} className="shrink-0" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="text-base font-extrabold tracking-tight font-malayalam truncate">
+                  THUNA AI (തുണ)
+                </span>
+                <Badge variant="default" className="uppercase shrink-0">
+                  {currentUser?.role}
+                </Badge>
               </div>
+              <p className="text-xs text-zinc-500 truncate">
+                {currentUser?.full_name} •{' '}
+                {snapshot?.backendMode === 'supabase' ? 'Supabase Live' : 'SQLite Mode'}
+              </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" className="min-h-[40px] px-2.5" onClick={refreshData}>
-              <RefreshCw className="h-3.5 w-3.5 shrink-0" />
-              <span>Sync</span>
-            </Button>
-            <Button variant="outline" size="sm" className="min-h-[40px] px-2.5" onClick={() => setResetModalOpen(true)}>
-              <RotateCcw className="h-3.5 w-3.5 shrink-0" />
-              <span className="sm:hidden">Reset</span>
-              <span className="hidden sm:inline">Admin Reset</span>
-            </Button>
-            <Button variant="default" size="sm" className="min-h-[40px] px-2.5" onClick={handleLogout}>
-              <LogOut className="h-3.5 w-3.5 shrink-0" />
-              <span className="sm:hidden">Switch</span>
-              <span className="hidden sm:inline">Switch Account</span>
-            </Button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setMenuOpen(true)}
+            aria-label="Open menu"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-white text-[#0A0A0A] hover:bg-zinc-100 transition cursor-pointer"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
         </div>
       </header>
 
@@ -208,6 +201,108 @@ export default function App() {
             <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
           )}
           <span>{toast.msg}</span>
+        </div>
+      )}
+
+      {/* Side Hamburger Drawer */}
+      {menuOpen && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[1px]"
+          onClick={() => setMenuOpen(false)}
+        >
+          <aside
+            onClick={(e) => e.stopPropagation()}
+            className="animate-enter flex h-full w-72 max-w-[85vw] flex-col justify-between border-l border-zinc-200 bg-white p-5 shadow-2xl"
+          >
+            <div className="space-y-5">
+              <div className="flex items-center justify-between border-b border-zinc-200 pb-4">
+                <div className="flex items-center gap-2.5">
+                  <ThunaLogo size={32} />
+                  <div>
+                    <div className="text-sm font-extrabold font-malayalam">THUNA AI (തുണ)</div>
+                    <div className="text-[11px] text-zinc-500 capitalize">
+                      {currentUser?.role} Account
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen(false)}
+                  aria-label="Close menu"
+                  className="flex h-10 w-10 items-center justify-center rounded-xl hover:bg-zinc-100 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-xs space-y-1">
+                <div className="font-bold text-[#0A0A0A]">{currentUser?.full_name}</div>
+                <div className="text-zinc-500 break-all">{currentUser?.email}</div>
+                <Badge variant="muted" className="mt-1">
+                  {snapshot?.backendMode === 'supabase'
+                    ? 'Supabase Cloud Live'
+                    : 'SQLite Persistent Mode'}
+                </Badge>
+              </div>
+
+              <nav className="space-y-2">
+                {currentUser?.role === 'senior' && (
+                  <Button
+                    variant="default"
+                    className="w-full justify-start min-h-[44px]"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      window.dispatchEvent(new CustomEvent('thuna:open-assist'));
+                    }}
+                  >
+                    <Power className="h-4 w-4" />
+                    Pop-Up Voice Assist (Alt+A)
+                  </Button>
+                )}
+
+                <Button
+                  variant="outline"
+                  className="w-full justify-start min-h-[44px]"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    refreshData();
+                    showNotice('Synced latest records.');
+                  }}
+                >
+                  <RefreshCw className="h-4 w-4" />
+                  Sync Latest Data
+                </Button>
+
+                <Button
+                  variant="outline"
+                  className="w-full justify-start min-h-[44px]"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    handleLogout();
+                  }}
+                >
+                  <LogOut className="h-4 w-4" />
+                  Switch Account
+                </Button>
+
+                <Button
+                  variant="outline"
+                  className="w-full justify-start min-h-[44px] text-red-700 hover:bg-red-50 hover:text-red-800"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setResetModalOpen(true);
+                  }}
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  Admin Demo Reset
+                </Button>
+              </nav>
+            </div>
+
+            <p className="text-[11px] text-zinc-400 border-t border-zinc-100 pt-3">
+              THUNA AI — Prevent. Protect. Respond. Reassure.
+            </p>
+          </aside>
         </div>
       )}
 

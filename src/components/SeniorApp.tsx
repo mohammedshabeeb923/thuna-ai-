@@ -18,7 +18,6 @@ import {
   Clock,
   ShieldCheck,
   MapPin,
-  Power,
   Watch,
   X,
   Sparkles,
@@ -147,7 +146,7 @@ export function SeniorApp({
   );
   const latestCheckin = snapshot.checkins[0];
 
-  // Power-Button Assist shortcut (Alt + A)
+  // Power-Button Assist shortcut (Alt + A) and side-menu trigger
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.altKey && e.key.toLowerCase() === 'a') {
@@ -156,8 +155,16 @@ export function SeniorApp({
         setAssistOpen(true);
       }
     };
+    const onOpenAssistEvent = () => {
+      playChime('chime');
+      setAssistOpen(true);
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('thuna:open-assist', onOpenAssistEvent);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('thuna:open-assist', onOpenAssistEvent);
+    };
   }, []);
 
   // Real Phone Accelerometer Fall Detection (DeviceMotionEvent)
@@ -538,33 +545,16 @@ export function SeniorApp({
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5 sm:space-y-6 pb-20 sm:pb-0">
-      {/* Power-Button Digital Assistant Trigger + Back Nav */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {tab !== 'home' ? (
-          <Button variant="outline" size="sm" onClick={() => setTab('home')}>
+    <div className="mx-auto max-w-4xl space-y-5 sm:space-y-6 pb-24">
+      {/* Sub-tab Back Navigation only (clean top on Senior Home) */}
+      {tab !== 'home' && (
+        <div>
+          <Button variant="outline" size="sm" className="min-h-[44px]" onClick={() => setTab('home')}>
             <ArrowLeft className="h-4 w-4" />
             Back to Senior Home
           </Button>
-        ) : (
-          <span className="text-xs font-medium text-zinc-500">
-            Hold Power Button (or press Alt+A) anytime to pop up Thuna Assistant
-          </span>
-        )}
-
-        <Button
-          size="sm"
-          variant="default"
-          className="min-h-[44px] w-full sm:w-auto"
-          onClick={() => {
-            playChime('chime');
-            setAssistOpen(true);
-          }}
-        >
-          <Power className="h-4 w-4 shrink-0" />
-          Hold Power Button (Pop-Up Assist)
-        </Button>
-      </div>
+        </div>
+      )}
 
       {/* Active Emergency Banner (Always Visible Across Senior Tabs) */}
       {activeIncident && (
@@ -1510,9 +1500,9 @@ export function SeniorApp({
         </Card>
       )}
 
-      {/* MOBILE THUMB-REACHABLE FLOATING ASSIST DOCK */}
+      {/* THUMB-REACHABLE FLOATING ASSIST DOCK */}
       {!assistOpen && (
-        <div className="sm:hidden fixed bottom-3 inset-x-3 z-30">
+        <div className="fixed bottom-4 inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-md z-30">
           <button
             type="button"
             onClick={() => {
