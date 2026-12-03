@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   LogOut,
   RotateCcw,
@@ -9,6 +9,9 @@ import {
   X,
   Menu,
   Power,
+  AlertOctagon,
+  PhoneCall,
+  MapPin,
 } from 'lucide-react';
 import { ThunaLogo } from '@/components/ThunaLogo';
 import { Button } from '@/components/ui/button';
@@ -23,7 +26,9 @@ import {
   adminResetDemo,
   fetchWorkspaceSnapshot,
   subscribeRealtimeUpdates,
+  updateEmergencyStatus,
 } from '@/services/thunaApi';
+import { playChime } from '@/services/browserSpeech';
 
 const SESSION_STORAGE_KEY = 'thuna_mvp_logged_in_user';
 
@@ -48,6 +53,30 @@ export default function App() {
   const [adminPin, setAdminPin] = useState('');
   const [resetBusy, setResetBusy] = useState(false);
   const [resetError, setResetError] = useState('');
+
+  // Role-Scoped Global Emergency / Fall / Problem Alert Pop-Up (Family & Responder)
+  const [dismissedAlertKeys, setDismissedAlertKeys] = useState<string[]>(() => {
+    try {
+      const raw = window.sessionStorage.getItem('thuna_dismissed_popups');
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [popupActionBusy, setPopupActionBusy] = useState(false);
+  const chimedPopupKeysRef = useRef<Set<string>>(new Set());
+
+  const dismissAlertKey = useCallback((key: string) => {
+    setDismissedAlertKeys((prev) => {
+      const next = prev.includes(key) ? prev : [...prev, key];
+      try {
+        window.sessionStorage.setItem('thuna_dismissed_popups', JSON.stringify(next));
+      } catch {
+        // Ignore storage error
+      }
+      return next;
+    });
+  }, []);
 
   const showNotice = useCallback((msg: string, isError = false) => {
     setToast({ msg, isError });
@@ -85,6 +114,98 @@ export default function App() {
   const handleLogout = () => {
     setCurrentUser(null);
     window.localStorage.removeItem(SESSION_STORAGE_KEY);
+  };
+
+  const activePopupAlert = useMemo(() => {
+    if (!currentUser || !snapshot) return null;
+    if (currentUser.role !== 'family' && currentUser.role !== 'responder') return null;
+
+    const activeInc = snapshot.incidents.find((inc) => inc.status === 'active');
+    if (activeInc) {
+      const key = `inc:${currentUser.role}:${activeInc.id}`;
+      if (!dismissedAlertKeys.includes(key)) {
+        return {
+          key,
+          type: 'incident' as const,
+          incident: activeInc,
+          badge:
+            activeInc.incident_type === 'fall_unanswered'
+              ? 'UNANSWERED FALL ALERT'
+              : 'URGENT EMERGENCY SOS',
+          title:
+            activeInc.incident_type === 'fall_unanswered'
+              ? `Fall Escalation: ${snapshot.seniorProfile.full_name}`
+              : `Emergency SOS: ${snapshot.seniorProfile.full_name}`,
+          body: activeInc.summary,
+          location: activeInc.location_note || snapshot.seniorProfile.location_label,
+          latitude: activeInc.latitude,
+          longitude: activeInc.longitude,
+        };
+      }
+    }
+
+    if (currentUser.role === 'family') {
+      const nowMs = Date.now();
+      const urgentNotif = snapshot.notifications.find((n) => {
+        if (n.target_role !== 'family' && n.target_role !== 'all') return false;
+        const isProblem =
+          n.category === 'ambient_voice' ||
+          n.category === 'fraud' ||
+          (n.category === 'pill_dispenser' && n.title.toLowerCase().includes('missed'));
+        if (!isProblem) return false;
+        const createdMs = Date.parse(n.created_at);
+        if (Number.isNaN(createdMs) || nowMs - createdMs > 180000) return false;
+        return !dismissedAlertKeys.includes(`notif:${n.id}`);
+      });
+
+      if (urgentNotif) {
+        return {
+          key: `notif:${urgentNotif.id}`,
+          type: 'problem' as const,
+          badge:
+            urgentNotif.category === 'ambient_voice'
+              ? 'AMBIENT VOICE THREAT'
+              : urgentNotif.category === 'fraud'
+              ? 'SCAM / FRAUD ALERT'
+              : 'MISSED MEDICATION',
+          title: urgentNotif.title,
+          body: urgentNotif.body,
+          location: snapshot.seniorProfile.location_label,
+          latitude: snapshot.seniorProfile.latitude,
+          longitude: snapshot.seniorProfile.longitude,
+        };
+      }
+    }
+
+    return null;
+  }, [currentUser, snapshot, dismissedAlertKeys]);
+
+  useEffect(() => {
+    if (!activePopupAlert) return;
+    if (!chimedPopupKeysRef.current.has(activePopupAlert.key)) {
+      chimedPopupKeysRef.current.add(activePopupAlert.key);
+      playChime('alert');
+    }
+  }, [activePopupAlert]);
+
+  const handleResponderQuickAccept = async (incidentId: string, key: string) => {
+    if (!currentUser) return;
+    setPopupActionBusy(true);
+    try {
+      const res = await updateEmergencyStatus(incidentId, {
+        status: 'accepted',
+        actorRole: 'responder',
+        actorId: currentUser.id,
+        actorName: currentUser.full_name,
+      });
+      setSnapshot(res.snapshot);
+      dismissAlertKey(key);
+      showNotice('Emergency accepted from alert popup.');
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : 'Failed to accept emergency', true);
+    } finally {
+      setPopupActionBusy(false);
+    }
   };
 
   const handleAdminReset = async (e: React.FormEvent) => {
@@ -342,6 +463,89 @@ export default function App() {
                 </Button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Global Urgent Emergency / Fall / Problem Pop-Up Modal (Family & Responder) */}
+      {activePopupAlert && snapshot && currentUser && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4"
+          role="alertdialog"
+          aria-modal="true"
+        >
+          <div className="animate-enter w-full max-w-md rounded-2xl border-2 border-red-600 bg-white p-5 sm:p-6 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <AlertOctagon className="h-5 w-5 text-red-600 animate-pulse shrink-0" />
+                  <Badge variant="danger">{activePopupAlert.badge}</Badge>
+                </div>
+                <h2 className="text-xl font-extrabold text-[#0A0A0A] leading-snug">
+                  {activePopupAlert.title}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => dismissAlertKey(activePopupAlert.key)}
+                aria-label="Dismiss urgent popup"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-zinc-100 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-red-200 bg-red-50/60 p-3.5 space-y-2 text-xs sm:text-sm text-zinc-800">
+              <p className="font-semibold text-[#0A0A0A]">{activePopupAlert.body}</p>
+              <p className="flex items-center gap-1.5 text-xs text-zinc-700">
+                <MapPin className="h-3.5 w-3.5 shrink-0 text-red-600" />
+                <span>{activePopupAlert.location}</span>
+              </p>
+              {typeof activePopupAlert.latitude === 'number' &&
+                typeof activePopupAlert.longitude === 'number' && (
+                  <a
+                    href={`https://maps.google.com/?q=${activePopupAlert.latitude},${activePopupAlert.longitude}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-block text-xs font-bold text-red-700 underline"
+                  >
+                    Open Live GPS in Google Maps
+                  </a>
+                )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              {currentUser.role === 'responder' &&
+              activePopupAlert.type === 'incident' &&
+              activePopupAlert.incident ? (
+                <Button
+                  variant="danger"
+                  className="min-h-[48px] flex-1 font-bold"
+                  disabled={popupActionBusy}
+                  onClick={() =>
+                    handleResponderQuickAccept(activePopupAlert.incident!.id, activePopupAlert.key)
+                  }
+                >
+                  {popupActionBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                  Accept &amp; Dispatch Now
+                </Button>
+              ) : (
+                <a
+                  href={`tel:${snapshot.seniorProfile.phone}`}
+                  className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#0A0A0A] px-4 py-2.5 text-sm font-bold text-white hover:bg-zinc-800 transition-colors"
+                >
+                  <PhoneCall className="h-4 w-4 shrink-0" />
+                  <span>Call {snapshot.seniorProfile.full_name} Now</span>
+                </a>
+              )}
+              <Button
+                variant="outline"
+                className="min-h-[48px] sm:min-w-[120px]"
+                onClick={() => dismissAlertKey(activePopupAlert.key)}
+              >
+                Acknowledge
+              </Button>
+            </div>
           </div>
         </div>
       )}

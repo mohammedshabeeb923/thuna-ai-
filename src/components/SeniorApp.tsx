@@ -155,6 +155,15 @@ export function SeniorApp({
   const [tapAnywhereArmed, setTapAnywhereArmed] = useState(false);
   const [wearableStatus, setWearableStatus] = useState<string>('Demo Smart Band • 74 BPM');
   const [wearableBusy, setWearableBusy] = useState(false);
+  const [urgentPopup, setUrgentPopup] = useState<{
+    kind: 'sos' | 'ambient' | 'fraud' | 'medication';
+    badge: string;
+    titleMl: string;
+    titleEn: string;
+    body: string;
+    detail?: string;
+  } | null>(null);
+  const fallAlertSpokenRef = useRef(false);
 
   const activeIncident = snapshot.incidents.find((inc) =>
     ['active', 'accepted', 'responding', 'arrived'].includes(inc.status)
@@ -212,7 +221,18 @@ export function SeniorApp({
 
   // Countdown for Demo Fall Sensor -> Escalates to SOS if unanswered
   useEffect(() => {
-    if (fallCountdown === null) return undefined;
+    if (fallCountdown === null) {
+      fallAlertSpokenRef.current = false;
+      return undefined;
+    }
+    if (!fallAlertSpokenRef.current) {
+      fallAlertSpokenRef.current = true;
+      playChime('alert');
+      void speakAssistantResponse(
+        'അമ്മേ, വീണോ? നിങ്ങൾക്ക് കുഴപ്പമില്ലേ?',
+        'Potential fall detected! Tap I Am Okay or Send SOS Now.'
+      );
+    }
     if (fallCountdown <= 0) {
       setFallCountdown(null);
       handleTriggerSos('fall_unanswered', 'Unanswered simulated fall alert escalated to Emergency SOS', true);
@@ -274,7 +294,16 @@ export function SeniorApp({
         onNotify('An active emergency alert is already open.');
       } else if (res.snapshot) {
         onSnapshotUpdate(res.snapshot);
-        onNotify('Emergency SOS sent to Family & Community Responders (in-app demo alert).');
+        playChime('alert');
+        setUrgentPopup({
+          kind: 'sos',
+          badge: incidentType === 'fall_unanswered' ? 'UNANSWERED FALL • SOS SENT' : 'EMERGENCY SOS DISPATCHED',
+          titleMl: 'സഹായ സന്ദേശം അയച്ചിട്ടുണ്ട്',
+          titleEn: 'Emergency Help Is On The Way',
+          body: summary,
+          detail: `Alerted ${snapshot.familyProfile.full_name} & ${snapshot.responderProfile.full_name} (${loc.locationNote}).`,
+        });
+        onNotify('Emergency SOS sent to Family & Community Responders.');
       }
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Failed to send SOS', true);
@@ -343,6 +372,17 @@ export function SeniorApp({
       });
       setLatestFraud(res.report);
       onSnapshotUpdate(res.snapshot);
+      if (res.report.risk_level === 'High Risk' || res.report.risk_level === 'Suspicious') {
+        playChime('alert');
+        setUrgentPopup({
+          kind: 'fraud',
+          badge: `SCAM SHIELD • ${res.report.risk_level.toUpperCase()} (${res.report.risk_score}/100)`,
+          titleMl: 'വ്യാജ സന്ദേശ മുന്നറിയിപ്പ്!',
+          titleEn: res.report.category,
+          body: res.report.explanation,
+          detail: res.report.malayalam_explanation,
+        });
+      }
       onNotify(`Scam analysis complete: ${res.report.risk_level} (${res.report.risk_score}/100)`);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Analysis failed', true);
@@ -547,6 +587,16 @@ export function SeniorApp({
       });
       onSnapshotUpdate(res.snapshot);
       playChime(eventType === 'missed_dose' ? 'alert' : 'chime');
+      if (eventType === 'missed_dose') {
+        setUrgentPopup({
+          kind: 'medication',
+          badge: `SMART PILL DISPENSER • ${slotLabel.toUpperCase()}`,
+          titleMl: 'മരുന്ന് കഴിക്കാൻ മറന്നു!',
+          titleEn: 'Missed Medication Dose Alert',
+          body: `THUNA-BOX-01 (${slotLabel}) detected an uncollected scheduled dose and alerted ${snapshot.familyProfile.full_name}.`,
+          detail: 'Please take your scheduled medicine or tap to contact family.',
+        });
+      }
       onNotify(
         eventType === 'missed_dose'
           ? `Missed dose alert from THUNA-BOX-01 (${slotLabel}) sent to Family.`
@@ -588,6 +638,14 @@ export function SeniorApp({
         setAmbientAlertBanner(
           `${res.report.category} (${res.report.risk_level}) — Family alerted automatically.`
         );
+        setUrgentPopup({
+          kind: 'ambient',
+          badge: `AMBIENT VOICE ALERT • ${res.report.risk_level.toUpperCase()}`,
+          titleMl: 'സംശയാസ്പദമായ ശബ്ദം കണ്ടെത്തി!',
+          titleEn: res.report.category,
+          body: res.report.explanation,
+          detail: `Heard: "${cleaned}" — ${snapshot.familyProfile.full_name} has been notified automatically.`,
+        });
         setAmbientStatusNote(
           ambientArmed
             ? 'Family Alerted • Listening continues'
@@ -688,46 +746,6 @@ export function SeniorApp({
             </Button>
           </div>
           <IncidentTimeline incident={activeIncident} />
-        </div>
-      )}
-
-      {/* Simulated Fall Alert Modal / Banner */}
-      {fallCountdown !== null && (
-        <div className="animate-enter rounded-2xl border-2 border-amber-500 bg-amber-50 p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <Badge variant="warning">DEMO SENSOR • POTENTIAL FALL DETECTED</Badge>
-              <h2 className="mt-2 text-2xl font-extrabold text-[#0A0A0A] font-malayalam">
-                അമ്മേ, വീണോ? Are you okay?
-              </h2>
-              <p className="text-sm text-zinc-700 mt-1">
-                Escalating to Emergency SOS in <strong>{fallCountdown} seconds</strong> unless you confirm you are okay.
-              </p>
-            </div>
-            <div className="text-4xl font-black text-amber-900 tabular-nums">{fallCountdown}s</div>
-          </div>
-          <div className="flex flex-wrap gap-3">
-            <Button
-              size="lg"
-              variant="safe"
-              onClick={() => {
-                setFallCountdown(null);
-                onNotify('Confirmed safe — simulated fall alert cancelled.');
-              }}
-            >
-              I Am Okay (Cancel Alert)
-            </Button>
-            <Button
-              size="lg"
-              variant="danger"
-              onClick={() => {
-                setFallCountdown(null);
-                handleTriggerSos('fall_unanswered', 'Senior requested immediate SOS after simulated fall', true);
-              }}
-            >
-              Send SOS Now
-            </Button>
-          </div>
         </div>
       )}
 
@@ -1948,6 +1966,125 @@ export function SeniorApp({
                   {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
                 </button>
               </form>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Urgent Problem / SOS / Scam / Ambient / Missed Pill Pop-Up Modal */}
+      {urgentPopup && fallCountdown === null && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4"
+          role="alertdialog"
+          aria-modal="true"
+        >
+          <div className="animate-enter w-full max-w-md rounded-2xl border-2 border-red-600 bg-white p-5 sm:p-6 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1.5">
+                <Badge variant="danger">{urgentPopup.badge}</Badge>
+                <h2 className="text-xl sm:text-2xl font-extrabold text-[#0A0A0A] font-malayalam leading-snug">
+                  {urgentPopup.titleMl}
+                </h2>
+                <p className="text-sm font-bold text-red-700">{urgentPopup.titleEn}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setUrgentPopup(null)}
+                aria-label="Close alert popup"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-zinc-100 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 space-y-1.5 text-xs sm:text-sm text-zinc-800">
+              <p>{urgentPopup.body}</p>
+              {urgentPopup.detail && (
+                <p className="text-xs text-zinc-600 font-medium">{urgentPopup.detail}</p>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <a
+                href={`tel:${snapshot.familyProfile.phone}`}
+                className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#0A0A0A] px-4 py-2.5 text-sm font-bold text-white hover:bg-zinc-800 transition-colors"
+              >
+                <PhoneCall className="h-4 w-4 shrink-0" />
+                <span>Call {snapshot.familyProfile.full_name}</span>
+              </a>
+              {urgentPopup.kind === 'sos' && activeIncident ? (
+                <Button
+                  variant="outline"
+                  className="min-h-[48px] flex-1"
+                  disabled={sosBusy}
+                  onClick={() => {
+                    setUrgentPopup(null);
+                    handleCancelSos();
+                  }}
+                >
+                  Cancel False Alarm
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  className="min-h-[48px] flex-1"
+                  onClick={() => setUrgentPopup(null)}
+                >
+                  I Understand
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Full-Screen Centered Fall Detection Pop-Up Modal */}
+      {fallCountdown !== null && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          role="alertdialog"
+          aria-modal="true"
+        >
+          <div className="animate-enter w-full max-w-md rounded-2xl border-2 border-amber-500 bg-white p-5 sm:p-6 shadow-2xl space-y-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1.5">
+                <Badge variant="warning">POTENTIAL FALL DETECTED</Badge>
+                <h2 className="text-2xl font-extrabold text-[#0A0A0A] font-malayalam leading-tight">
+                  അമ്മേ, വീണോ? Are you okay?
+                </h2>
+                <p className="text-sm text-zinc-700">
+                  Escalating to Emergency SOS in <strong>{fallCountdown} seconds</strong> unless you confirm you are okay.
+                </p>
+              </div>
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border-2 border-amber-500 bg-amber-50 text-2xl font-black text-amber-900 tabular-nums">
+                {fallCountdown}s
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2.5">
+              <Button
+                size="lg"
+                variant="safe"
+                className="min-h-[52px] w-full text-base font-extrabold"
+                onClick={() => {
+                  setFallCountdown(null);
+                  onNotify('Confirmed safe — fall alert cancelled.');
+                }}
+              >
+                <CheckCircle2 className="h-5 w-5" />
+                I Am Okay (Cancel Alert)
+              </Button>
+              <Button
+                size="lg"
+                variant="danger"
+                className="min-h-[52px] w-full text-base font-extrabold"
+                onClick={() => {
+                  setFallCountdown(null);
+                  handleTriggerSos('fall_unanswered', 'Senior requested immediate SOS after simulated fall', true);
+                }}
+              >
+                <AlertOctagon className="h-5 w-5" />
+                Send SOS Now
+              </Button>
             </div>
           </div>
         </div>
