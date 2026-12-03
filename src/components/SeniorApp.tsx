@@ -23,6 +23,9 @@ import {
   Sparkles,
   Box,
   Radio,
+  Landmark,
+  Users,
+  Calendar,
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -55,7 +58,128 @@ import {
   triggerBrowserMedicationNotification,
 } from '@/services/browserSpeech';
 
-type SeniorTab = 'home' | 'companion' | 'shield' | 'fall' | 'medications' | 'call';
+type SeniorTab =
+  | 'home'
+  | 'companion'
+  | 'shield'
+  | 'fall'
+  | 'medications'
+  | 'schemes'
+  | 'social'
+  | 'call';
+
+interface SchemeItem {
+  id: string;
+  titleMl: string;
+  titleEn: string;
+  authority: string;
+  benefit: string;
+  eligibilityReason: string;
+  deadlineLabel: string;
+  urgency: 'due_soon' | 'monthly' | 'available';
+  voiceMl: string;
+  helpline?: string;
+}
+
+const ELIGIBLE_SCHEMES: SchemeItem[] = [
+  {
+    id: 'kerala-pension',
+    titleMl: 'കേരള വയോജന പെൻഷൻ (IGNOAPS)',
+    titleEn: 'Kerala Social Security / Old Age Pension',
+    authority: 'Kerala LSGD • Kottayam Municipality',
+    benefit: '₹1,600 monthly pension credited directly to bank/cooperative account.',
+    eligibilityReason: 'Eligible: Kerala senior citizen resident (60+)',
+    deadlineLabel: 'Annual Biometric Mustering (Jeevan Pramaan / Akshaya) Due',
+    urgency: 'due_soon',
+    voiceMl:
+      'അമ്മേ, കേരള വയോജന പെൻഷന്റെ വാർഷിക മസ്റ്ററിംഗ് അക്ഷയ കേന്ദ്രം വഴി പൂർത്തിയാക്കാൻ ഓർമ്മിപ്പിക്കുന്നു.',
+  },
+  {
+    id: 'vayomithram',
+    titleMl: 'വയോമിത്രം മൊബൈൽ ക്ലിനിക്',
+    titleEn: 'Vayomithram Free Healthcare & Medicines',
+    authority: 'Kerala Social Security Mission',
+    benefit: 'Free mobile doctor visits, BP/Diabetes medicines, and palliative support at home.',
+    eligibilityReason: 'Eligible: Senior citizen (65+) in Municipal area',
+    deadlineLabel: 'Next Kottayam Ward Clinic: 2nd Wednesday, 10:00 AM',
+    urgency: 'monthly',
+    voiceMl:
+      'അമ്മേ, വയോമിത്രം സൗജന്യ മെഡിക്കൽ ക്യാമ്പ് അടുത്ത ബുധനാഴ്ച രാവിലെ പത്ത് മണിക്ക് വാർഡിൽ ഉണ്ടായിരിക്കും.',
+  },
+  {
+    id: 'kasp-pmjay-70',
+    titleMl: 'കാരുണ്യ KASP & PM-JAY 70+ ആരോഗ്യ ഇൻഷുറൻസ്',
+    titleEn: 'Karunya (KASP) / Vaya Vandana 70+ Health Cover',
+    authority: 'State Health Agency Kerala & NHA',
+    benefit: 'Up to ₹5,00,000/year free cashless hospital treatment for seniors.',
+    eligibilityReason: 'Eligible: Senior Citizen Health Coverage (Aadhaar e-KYC)',
+    deadlineLabel: 'Check & Download Vaya Vandana E-Card via Akshaya',
+    urgency: 'due_soon',
+    voiceMl:
+      'അമ്മേ, അഞ്ച് ലക്ഷം രൂപയുടെ സൗജന്യ ചികിത്സയ്ക്കായി കാരുണ്യ അല്ലെങ്കിൽ ആയുഷ്മാൻ വയോവന്ദന കാർഡ് അക്ഷയ വഴി പുതുക്കാം.',
+  },
+  {
+    id: 'elderline-14567',
+    titleMl: 'ദേശീയ വയോജന ഹെൽപ്പ്‌ലൈൻ (14567)',
+    titleEn: 'Elderline 14567 Support & Pension Helpdesk',
+    authority: 'Ministry of Social Justice & Kerala Social Justice Dept',
+    benefit: 'Free toll-free guidance on pension delays, legal rights, and senior care.',
+    eligibilityReason: 'Available to all Senior Citizens 24×7',
+    deadlineLabel: 'Toll-Free Helpline: Call 14567 anytime',
+    urgency: 'available',
+    voiceMl:
+      'അമ്മേ, പെൻഷൻ വിവരങ്ങൾക്കോ സർക്കാർ സഹായങ്ങൾക്കോ 14567 എന്ന നമ്പറിൽ സൗജന്യമായി വിളിക്കാം.',
+    helpline: '14567',
+  },
+  {
+    id: 'pakalveedu-daycare',
+    titleMl: 'പകൽവീട് & സായംപ്രഭ വയോജന കേന്ദ്രം',
+    titleEn: 'Pakalveedu / Sayamprabha Senior Day Care',
+    authority: 'Kottayam Municipality & Kudumbashree',
+    benefit: 'Daytime fellowship, nutritious meals, games, newspapers, and health checks.',
+    eligibilityReason: 'Eligible: Senior living alone in Baker Junction ward',
+    deadlineLabel: 'Open Mon–Sat • 9:30 AM – 4:00 PM',
+    urgency: 'available',
+    voiceMl:
+      'അമ്മേ, ബേക്കർ ജംഗ്ഷൻ വാർഡിലെ പകൽവീട്ടിൽ പകൽ സമയത്ത് കൂട്ടുകാരുമൊത്ത് സമയം ചെലവഴിക്കാനും ഭക്ഷണത്തിനും സൗകര്യമുണ്ട്.',
+  },
+];
+
+interface SocialEventItem {
+  id: string;
+  titleMl: string;
+  titleEn: string;
+  organizer: string;
+  schedule: string;
+  place: string;
+}
+
+const SOCIAL_EVENTS: SocialEventItem[] = [
+  {
+    id: 'pakalveedu-tea',
+    titleMl: 'പകൽവീട് പ്രഭാത ചായയും പത്രവായനയും',
+    titleEn: 'Morning Tea & Newspaper Circle',
+    organizer: 'Baker Junction Senior Club',
+    schedule: 'Tue & Fri • 9:30 AM',
+    place: 'Baker Junction Community Hall (350m)',
+  },
+  {
+    id: 'kudumbashree-sabha',
+    titleMl: 'കുടുംബശ്രീ വയോജന കൂട്ടായ്മ',
+    titleEn: 'Kudumbashree Vayojana Sabha & Songs',
+    organizer: 'Bindu M. & Ayalkoottam Unit #14',
+    schedule: 'Thursday • 4:30 PM',
+    place: 'Thirunakkara Ward Centre (600m)',
+  },
+  {
+    id: 'chair-yoga',
+    titleMl: 'ലളിതമായ ചെയർ യോഗ & ശ്വസന വ്യായാമം',
+    titleEn: 'Gentle Chair Yoga & Breathing Group',
+    organizer: 'Vayomithram Wellness Volunteers',
+    schedule: 'Daily • 7:30 AM',
+    place: 'Radha Teacher’s Courtyard / Online Audio',
+  },
+];
 
 interface ChatTurn {
   id: string;
@@ -164,6 +288,25 @@ export function SeniorApp({
   const [tapAnywhereArmed, setTapAnywhereArmed] = useState(false);
   const [wearableStatus, setWearableStatus] = useState<string>('Demo Smart Band • 74 BPM');
   const [wearableBusy, setWearableBusy] = useState(false);
+
+  // Govt Schemes & Social Connection State
+  const [schemeReminders, setSchemeReminders] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('thuna_scheme_reminders');
+      return raw ? (JSON.parse(raw) as string[]) : ['kerala-pension', 'vayomithram', 'kasp-pmjay-70'];
+    } catch {
+      return ['kerala-pension', 'vayomithram', 'kasp-pmjay-70'];
+    }
+  });
+  const [joinedSocialEvents, setJoinedSocialEvents] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('thuna_social_events');
+      return raw ? (JSON.parse(raw) as string[]) : ['pakalveedu-tea'];
+    } catch {
+      return ['pakalveedu-tea'];
+    }
+  });
+  const [socialBusy, setSocialBusy] = useState(false);
   const [urgentPopup, setUrgentPopup] = useState<{
     kind: 'sos' | 'ambient' | 'fraud' | 'medication';
     badge: string;
@@ -765,6 +908,79 @@ export function SeniorApp({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ambientArmed]);
 
+  function toggleSchemeReminder(scheme: SchemeItem) {
+    const exists = schemeReminders.includes(scheme.id);
+    const next = exists
+      ? schemeReminders.filter((id) => id !== scheme.id)
+      : [...schemeReminders, scheme.id];
+    setSchemeReminders(next);
+    try {
+      window.localStorage.setItem('thuna_scheme_reminders', JSON.stringify(next));
+    } catch {
+      // Ignore storage failures
+    }
+    if (!exists) {
+      playChime('chime');
+      onNotify(`Reminder active for ${scheme.titleEn}.`);
+    } else {
+      onNotify(`Reminder paused for ${scheme.titleEn}.`);
+    }
+  }
+
+  async function handleShareSchemeWithFamily(scheme: SchemeItem) {
+    setSocialBusy(true);
+    try {
+      const res = await recordDailyCheckin({
+        status: 'safe',
+        channel: 'Govt Scheme Reminder',
+        note: `Amma asked Rahul to help with: ${scheme.titleEn} (${scheme.deadlineLabel})`,
+      });
+      onSnapshotUpdate(res.snapshot);
+      onNotify(`Shared "${scheme.titleEn}" reminder with ${snapshot.familyProfile.full_name}.`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to share scheme reminder', true);
+    } finally {
+      setSocialBusy(false);
+    }
+  }
+
+  function toggleJoinSocialEvent(ev: SocialEventItem) {
+    const exists = joinedSocialEvents.includes(ev.id);
+    const next = exists
+      ? joinedSocialEvents.filter((id) => id !== ev.id)
+      : [...joinedSocialEvents, ev.id];
+    setJoinedSocialEvents(next);
+    try {
+      window.localStorage.setItem('thuna_social_events', JSON.stringify(next));
+    } catch {
+      // Ignore storage failures
+    }
+    if (!exists) {
+      playChime('chime');
+      onNotify(`Joined meetup: ${ev.titleEn} (${ev.schedule}).`);
+    } else {
+      onNotify(`Cancelled RSVP for ${ev.titleEn}.`);
+    }
+  }
+
+  async function handleSendSocialGreeting(targetLabel: string, messageText: string) {
+    setSocialBusy(true);
+    try {
+      const res = await recordDailyCheckin({
+        status: 'safe',
+        channel: 'Social Connection',
+        note: `${targetLabel}: ${messageText}`,
+      });
+      onSnapshotUpdate(res.snapshot);
+      playChime('chime');
+      onNotify(`Greeting sent to ${targetLabel}!`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to send greeting', true);
+    } finally {
+      setSocialBusy(false);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-4xl space-y-5 sm:space-y-6 pb-24">
       {/* Sub-tab Back Navigation only (clean top on Senior Home) */}
@@ -1065,8 +1281,34 @@ export function SeniorApp({
 
             <button
               type="button"
+              onClick={() => setTab('schemes')}
+              className="rounded-2xl border border-zinc-200 bg-white p-6 text-left hover:border-black transition-all cursor-pointer space-y-2"
+            >
+              <Landmark className="h-7 w-7 text-[#0A0A0A]" />
+              <div className="text-xl font-bold text-[#0A0A0A] font-malayalam">സർക്കാർ പദ്ധതികൾ</div>
+              <div className="text-base font-semibold text-zinc-800">Govt Schemes &amp; Reminders</div>
+              <p className="text-xs text-zinc-500">
+                {ELIGIBLE_SCHEMES.length} eligible Kerala &amp; Central programs • {schemeReminders.length} reminders on
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTab('social')}
+              className="rounded-2xl border border-zinc-200 bg-white p-6 text-left hover:border-black transition-all cursor-pointer space-y-2"
+            >
+              <Users className="h-7 w-7 text-[#0A0A0A]" />
+              <div className="text-xl font-bold text-[#0A0A0A] font-malayalam">സാമൂഹിക കൂട്ടായ്മ</div>
+              <div className="text-base font-semibold text-zinc-800">Social Connection</div>
+              <p className="text-xs text-zinc-500">
+                Talk to Rahul, neighbours &amp; join {SOCIAL_EVENTS.length} local senior meetups
+              </p>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setTab('call')}
-              className="rounded-2xl border border-zinc-200 bg-white p-6 text-left hover:border-black transition-all cursor-pointer space-y-2 sm:col-span-2 lg:col-span-2"
+              className="rounded-2xl border border-zinc-200 bg-white p-6 text-left hover:border-black transition-all cursor-pointer space-y-2 sm:col-span-2 lg:col-span-3"
             >
               <PhoneCall className="h-7 w-7 text-[#0A0A0A]" />
               <div className="text-xl font-bold text-[#0A0A0A] font-malayalam">കുടുംബത്തെ വിളിക്കൂ</div>
@@ -1794,6 +2036,318 @@ export function SeniorApp({
             ))}
           </CardContent>
         </Card>
+      )}
+
+      {/* TAB 7: GOVERNMENT SCHEMES & PROGRAM REMINDERS */}
+      {tab === 'schemes' && (
+        <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <CardTitle className="text-xl font-malayalam">
+                    സർക്കാർ പദ്ധതികളും ഓർമ്മപ്പെടുത്തലുകളും • Govt Schemes &amp; Programs
+                  </CardTitle>
+                  <CardDescription>
+                    Matched for {snapshot.seniorProfile.full_name} ({snapshot.seniorProfile.location_label}) • Active reminders: {schemeReminders.length}
+                  </CardDescription>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="min-h-[44px] w-full sm:w-auto shrink-0"
+                  onClick={() => {
+                    const activeCount = schemeReminders.length;
+                    void speakAssistantResponse(
+                      `അമ്മേ, നിങ്ങൾക്ക് അർഹതയുള്ള ${ELIGIBLE_SCHEMES.length} സർക്കാർ പദ്ധതികളിൽ ${activeCount} എണ്ണത്തിന് ഓർമ്മപ്പെടുത്തൽ സജീവമാണ്. വയോജന പെൻഷൻ മസ്റ്ററിംഗും വയോമിത്രം ക്ലിനിക്കും പരിശോധിക്കാം.`,
+                      `Amma, ${activeCount} of ${ELIGIBLE_SCHEMES.length} eligible scheme reminders are active, including Pension Mustering and Vayomithram clinic alerts.`
+                    );
+                  }}
+                >
+                  <Volume2 className="h-4 w-4" />
+                  <span>Hear Reminders in Malayalam</span>
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {ELIGIBLE_SCHEMES.map((scheme) => {
+                const isReminded = schemeReminders.includes(scheme.id);
+                return (
+                  <div
+                    key={scheme.id}
+                    className="rounded-2xl border border-zinc-200 p-4 sm:p-5 space-y-3 bg-white"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-base sm:text-lg font-extrabold text-[#0A0A0A] font-malayalam">
+                            {scheme.titleMl}
+                          </span>
+                          <Badge
+                            variant={
+                              scheme.urgency === 'due_soon'
+                                ? 'warning'
+                                : scheme.urgency === 'monthly'
+                                ? 'default'
+                                : 'safe'
+                            }
+                          >
+                            {scheme.urgency === 'due_soon'
+                              ? 'Action / Renewal Reminder'
+                              : scheme.urgency === 'monthly'
+                              ? 'Monthly Program'
+                              : 'Eligible Benefit'}
+                          </Badge>
+                        </div>
+                        <p className="text-sm font-bold text-zinc-800">{scheme.titleEn}</p>
+                        <p className="text-xs text-zinc-500">{scheme.authority}</p>
+                      </div>
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="min-h-[44px] shrink-0"
+                        onClick={() =>
+                          speakAssistantResponse(
+                            scheme.voiceMl,
+                            `${scheme.titleEn}. ${scheme.deadlineLabel}`
+                          )
+                        }
+                      >
+                        <Volume2 className="h-4 w-4" />
+                        <span>Listen</span>
+                      </Button>
+                    </div>
+
+                    <p className="text-xs sm:text-sm text-zinc-700">{scheme.benefit}</p>
+
+                    <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs space-y-1">
+                      <p className="font-semibold text-[#0A0A0A] flex items-center gap-1.5">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                        <span>{scheme.eligibilityReason}</span>
+                      </p>
+                      <p className="text-zinc-700 flex items-center gap-1.5">
+                        <Calendar className="h-3.5 w-3.5 shrink-0" />
+                        <span>{scheme.deadlineLabel}</span>
+                      </p>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={isReminded ? 'safe' : 'default'}
+                        className="min-h-[44px] w-full sm:w-auto"
+                        onClick={() => toggleSchemeReminder(scheme)}
+                      >
+                        <Bell className="h-4 w-4" />
+                        <span>{isReminded ? 'Reminder On ✓' : 'Set Reminder'}</span>
+                      </Button>
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="min-h-[44px] w-full sm:w-auto"
+                        disabled={socialBusy}
+                        onClick={() => handleShareSchemeWithFamily(scheme)}
+                      >
+                        {socialBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                        <span>Ask {snapshot.familyProfile.full_name} to Help</span>
+                      </Button>
+
+                      {scheme.helpline && (
+                        <a
+                          href={`tel:${scheme.helpline}`}
+                          className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#0A0A0A] px-4 py-2 text-xs font-bold text-white hover:bg-zinc-800 transition-colors"
+                        >
+                          <PhoneCall className="h-4 w-4 shrink-0" />
+                          <span>Call Helpline {scheme.helpline}</span>
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* TAB 8: SOCIAL CONNECTION & COMMUNITY CIRCLE */}
+      {tab === 'social' && (
+        <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-xl font-malayalam">
+                സാമൂഹിക കൂട്ടായ്മയും ബന്ധങ്ങളും • Social Connection
+              </CardTitle>
+              <CardDescription>
+                Stay emotionally connected with Rahul (Dubai), neighbours in Kottayam, and local senior circles.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="rounded-2xl border border-zinc-200 p-4 space-y-3 bg-white">
+                  <div className="space-y-1">
+                    <p className="text-base font-extrabold text-[#0A0A0A] font-malayalam">
+                      {snapshot.familyProfile.full_name} • മകൻ (Dubai)
+                    </p>
+                    <p className="text-xs text-zinc-600">
+                      Send a cheerful check-in, talk on phone, or drop a WhatsApp hello.
+                    </p>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <a
+                      href={`tel:${(snapshot.familyProfile.phone || '+971504829104').replace(/\s+/g, '')}`}
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#0A0A0A] px-3 py-2 text-xs font-bold text-white hover:bg-zinc-800"
+                    >
+                      <PhoneCall className="h-4 w-4 shrink-0" />
+                      <span>Call Rahul</span>
+                    </a>
+                    <a
+                      href={`https://wa.me/${(snapshot.familyProfile.phone || '+971504829104').replace(/[^\d]/g, '')}?text=${encodeURIComponent(
+                        'മോനേ രാഹുൽ, സുഖമാണോ? സംസാരിക്കാൻ സമയം ഉണ്ടോ? (Amma sent a warm greeting via THUNA AI)'
+                      )}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-bold text-[#0A0A0A] hover:border-black"
+                    >
+                      <MessageSquare className="h-4 w-4 shrink-0" />
+                      <span>WhatsApp Hello</span>
+                    </a>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-[44px] w-full"
+                    disabled={socialBusy}
+                    onClick={() =>
+                      handleSendSocialGreeting(
+                        snapshot.familyProfile.full_name,
+                        'Amma tapped "Let us talk today!" from Social Connection'
+                      )
+                    }
+                  >
+                    {socialBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                    <span>Send &ldquo;Missing You • Let&apos;s Talk&rdquo; Ping</span>
+                  </Button>
+                </div>
+
+                <div className="rounded-2xl border border-zinc-200 p-4 space-y-3 bg-white">
+                  <div className="space-y-1">
+                    <p className="text-base font-extrabold text-[#0A0A0A] font-malayalam">
+                      രാധ ടീച്ചർ &amp; ബിന്ദു • Neighbours (50m–400m)
+                    </p>
+                    <p className="text-xs text-zinc-600">
+                      Invite Radha Teacher over for evening tea or connect with your Kudumbashree companion.
+                    </p>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <a
+                      href="tel:+919847051209"
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#0A0A0A] px-3 py-2 text-xs font-bold text-white hover:bg-zinc-800"
+                    >
+                      <PhoneCall className="h-4 w-4 shrink-0" />
+                      <span>Call Radha Teacher</span>
+                    </a>
+                    <a
+                      href={`tel:${(snapshot.responderProfile.phone || '+919447188320').replace(/\s+/g, '')}`}
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-bold text-[#0A0A0A] hover:border-black"
+                    >
+                      <PhoneCall className="h-4 w-4 shrink-0" />
+                      <span>Call Bindu (Unit #14)</span>
+                    </a>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-[44px] w-full"
+                    disabled={socialBusy}
+                    onClick={() =>
+                      handleSendSocialGreeting(
+                        'Radha Teacher & Family',
+                        'Amma invited Radha Teacher for evening tea at Baker Junction'
+                      )
+                    }
+                  >
+                    {socialBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Users className="h-4 w-4" />}
+                    <span>Invite Neighbour for Evening Tea</span>
+                  </Button>
+                </div>
+              </div>
+
+              {/* Local Senior Meetups & Community Circles */}
+              <div className="border-t border-zinc-200 pt-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-sm font-extrabold text-[#0A0A0A]">
+                    Nearby Kottayam Senior Meetups &amp; Circles
+                  </h4>
+                  <Badge variant="outline">{joinedSocialEvents.length} Joined</Badge>
+                </div>
+
+                {SOCIAL_EVENTS.map((ev) => {
+                  const isJoined = joinedSocialEvents.includes(ev.id);
+                  return (
+                    <div
+                      key={ev.id}
+                      className="rounded-xl border border-zinc-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-1">
+                        <p className="text-base font-bold text-[#0A0A0A] font-malayalam">
+                          {ev.titleMl}
+                        </p>
+                        <p className="text-sm font-semibold text-zinc-800">{ev.titleEn}</p>
+                        <p className="text-xs text-zinc-600">{ev.organizer}</p>
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-500 pt-0.5">
+                          <span className="inline-flex items-center gap-1">
+                            <Calendar className="h-3.5 w-3.5" />
+                            {ev.schedule}
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin className="h-3.5 w-3.5" />
+                            {ev.place}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row gap-2 shrink-0">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="min-h-[44px]"
+                          onClick={() =>
+                            speakAssistantResponse(
+                              `${ev.titleMl}. സമയം: ${ev.schedule}. സ്ഥലം: ${ev.place}`,
+                              `${ev.titleEn} on ${ev.schedule} at ${ev.place}`
+                            )
+                          }
+                        >
+                          <Volume2 className="h-4 w-4" />
+                          <span>Listen</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={isJoined ? 'safe' : 'default'}
+                          className="min-h-[44px]"
+                          onClick={() => toggleJoinSocialEvent(ev)}
+                        >
+                          <CheckCircle2 className="h-4 w-4" />
+                          <span>{isJoined ? 'Joined ✓' : 'Join Circle'}</span>
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
       )}
 
       {/* THUMB-REACHABLE FLOATING ASSIST DOCK */}
