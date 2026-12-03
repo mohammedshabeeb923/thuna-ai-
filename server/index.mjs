@@ -1222,6 +1222,53 @@ Return JSON ONLY:
       return sendJson(res, 201, { snapshot: getSnapshot() });
     }
 
+    // Smart Pill Dispenser Hardware Webhook & Demo Event
+    if (req.method === 'POST' && pathname === '/api/pill-dispenser/event') {
+      const {
+        deviceId = 'THUNA-BOX-01',
+        slotLabel = 'Slot 1',
+        scheduleId = null,
+        eventType = 'dispensed_and_taken',
+      } = await readJsonBody(req);
+
+      const sched = scheduleId
+        ? db.prepare('select * from medication_schedules where id = ?').get(scheduleId)
+        : db.prepare('select * from medication_schedules where senior_id = ? order by reminder_time asc limit 1').get(DEMO_SENIOR_ID);
+
+      if (!sched) {
+        return sendJson(res, 404, { error: 'No medication schedule found for dispenser slot' });
+      }
+
+      const isMissed = eventType === 'missed_dose';
+      const medStatus = isMissed ? 'skipped' : 'taken';
+      const ts = nowIso();
+      const noteText = isMissed
+        ? `Smart Pill Dispenser (${deviceId} • ${slotLabel}): Scheduled dose not taken within window`
+        : `Smart Pill Dispenser (${deviceId} • ${slotLabel}): Compartment opened & ${sched.name} taken`;
+
+      db.prepare(
+        'insert into medication_logs (id, schedule_id, senior_id, status, note, logged_at) values (?, ?, ?, ?, ?, ?)'
+      ).run(uuid(), sched.id, DEMO_SENIOR_ID, medStatus, noteText, ts);
+
+      db.prepare(
+        'insert into notification_logs (id, senior_id, target_role, category, title, body, is_demo_notification, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)'
+      ).run(
+        uuid(),
+        DEMO_SENIOR_ID,
+        'family',
+        'pill_dispenser',
+        isMissed
+          ? `Missed Dose Alert (${deviceId}): ${sched.name}`
+          : `Smart Pill Dispenser: ${sched.name} Taken`,
+        `${noteText} (In-app notification)`,
+        1,
+        ts
+      );
+
+      broadcastUpdate('pill_dispenser_event', { deviceId, slotLabel, scheduleId: sched.id, status: medStatus });
+      return sendJson(res, 201, { snapshot: getSnapshot() });
+    }
+
     // Save Fall Risk Assessment
     if (req.method === 'POST' && pathname === '/api/fall-assessments') {
       const { previousFalls, balanceProblems, walkingDifficulties, dizziness, visionProblems } =

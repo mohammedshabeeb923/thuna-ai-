@@ -125,6 +125,7 @@ export function subscribeRealtimeUpdates(onUpdate: () => void): () => void {
     'checkin_created',
     'med_updated',
     'med_logged',
+    'pill_dispenser_event',
     'fall_assessed',
     'home_safety_assessed',
     'responder_updated',
@@ -443,6 +444,69 @@ export async function logMedicationAction(
   return apiFetch<{ snapshot: ThunaWorkspaceSnapshot }>(`/api/medications/${scheduleId}/log`, {
     method: 'POST',
     body: JSON.stringify(payload),
+  });
+}
+
+export async function triggerSmartDispenserEvent(payload: {
+  deviceId?: string;
+  slotLabel: string;
+  scheduleId?: string;
+  eventType: 'dispensed_and_taken' | 'missed_dose';
+}) {
+  const deviceId = payload.deviceId || 'THUNA-BOX-01';
+  if (isSupabaseConfigured && supabase) {
+    let sched: { id: string; name: string; dosage: string } | null = null;
+    if (payload.scheduleId) {
+      const { data } = await supabase
+        .from('medication_schedules')
+        .select('id, name, dosage')
+        .eq('id', payload.scheduleId)
+        .maybeSingle();
+      sched = data;
+    } else {
+      const { data } = await supabase
+        .from('medication_schedules')
+        .select('id, name, dosage')
+        .eq('senior_id', DEMO_SENIOR_ID)
+        .order('reminder_time', { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      sched = data;
+    }
+
+    if (!sched) throw new Error('No medication schedule found for dispenser slot');
+
+    const isMissed = payload.eventType === 'missed_dose';
+    const medStatus = isMissed ? 'skipped' : 'taken';
+    const noteText = isMissed
+      ? `Smart Pill Dispenser (${deviceId} • ${payload.slotLabel}): Scheduled dose not taken within window`
+      : `Smart Pill Dispenser (${deviceId} • ${payload.slotLabel}): Compartment opened & ${sched.name} taken`;
+
+    await Promise.all([
+      supabase.from('medication_logs').insert({
+        schedule_id: sched.id,
+        senior_id: DEMO_SENIOR_ID,
+        status: medStatus,
+        note: noteText,
+      }),
+      supabase.from('notification_logs').insert({
+        senior_id: DEMO_SENIOR_ID,
+        target_role: 'family',
+        category: 'pill_dispenser',
+        title: isMissed
+          ? `Missed Dose Alert (${deviceId}): ${sched.name}`
+          : `Smart Pill Dispenser: ${sched.name} Taken`,
+        body: `${noteText} (Supabase Realtime alert)`,
+        is_demo_notification: true,
+      }),
+    ]);
+
+    return { snapshot: await fetchWorkspaceSnapshot() };
+  }
+
+  return apiFetch<{ snapshot: ThunaWorkspaceSnapshot }>('/api/pill-dispenser/event', {
+    method: 'POST',
+    body: JSON.stringify({ ...payload, deviceId }),
   });
 }
 

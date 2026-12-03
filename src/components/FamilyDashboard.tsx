@@ -179,33 +179,39 @@ export function FamilyDashboard({ snapshot }: { snapshot: ThunaWorkspaceSnapshot
                 No medication logs yet.
               </div>
             ) : (
-              snapshot.medicationLogs.slice(0, 8).map((log) => (
-                <div
-                  key={log.id}
-                  className="rounded-xl border border-zinc-200 px-3.5 py-2.5 flex items-center justify-between gap-2"
-                >
-                  <div>
-                    <p className="text-sm font-semibold text-[#0A0A0A]">
-                      {log.medication_name || 'Medication'}
-                    </p>
-                    <p className="text-xs text-zinc-500">{log.note}</p>
+              snapshot.medicationLogs.slice(0, 8).map((log) => {
+                const isDispenser = (log.note || '').includes('Smart Pill Dispenser');
+                return (
+                  <div
+                    key={log.id}
+                    className="rounded-xl border border-zinc-200 px-3.5 py-2.5 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="text-sm font-semibold text-[#0A0A0A]">
+                          {log.medication_name || 'Medication'}
+                        </p>
+                        {isDispenser && <Badge variant="default">Smart Dispenser</Badge>}
+                      </div>
+                      <p className="text-xs text-zinc-500 mt-0.5">{log.note}</p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <Badge
+                        variant={
+                          log.status === 'taken'
+                            ? 'safe'
+                            : log.status === 'skipped'
+                            ? 'danger'
+                            : 'warning'
+                        }
+                      >
+                        {log.status.toUpperCase()}
+                      </Badge>
+                      <div className="text-[11px] text-zinc-500 mt-1">{formatDateTime(log.logged_at)}</div>
+                    </div>
                   </div>
-                  <div className="text-right">
-                    <Badge
-                      variant={
-                        log.status === 'taken'
-                          ? 'safe'
-                          : log.status === 'skipped'
-                          ? 'danger'
-                          : 'warning'
-                      }
-                    >
-                      {log.status.toUpperCase()}
-                    </Badge>
-                    <div className="text-[11px] text-zinc-500 mt-1">{formatDateTime(log.logged_at)}</div>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </CardContent>
         </Card>

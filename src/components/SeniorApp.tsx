@@ -22,6 +22,7 @@ import {
   Watch,
   X,
   Sparkles,
+  Box,
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -39,6 +40,7 @@ import {
   submitFallAssessment,
   submitHomeSafetyAssessment,
   triggerEmergencyIncident,
+  triggerSmartDispenserEvent,
   updateEmergencyStatus,
 } from '@/services/thunaApi';
 import {
@@ -119,11 +121,16 @@ export function SeniorApp({
   const [kitchenSafe, setKitchenSafe] = useState(true);
   const [savingAssessment, setSavingAssessment] = useState(false);
 
-  // Medication Reminders
+  // Medication Reminders & Smart Pill Dispenser
   const [medName, setMedName] = useState('');
   const [medDosage, setMedDosage] = useState('');
   const [medTime, setMedTime] = useState('14:00');
   const [medBusy, setMedBusy] = useState(false);
+  const [dispenserBusy, setDispenserBusy] = useState(false);
+  const [selectedDispenserMedId, setSelectedDispenserMedId] = useState<string>(
+    snapshot.medicationSchedules[0]?.id || ''
+  );
+  const [showWebhookInfo, setShowWebhookInfo] = useState(false);
 
   // Power-Button Digital Assistant Pop-Over, Phone Accelerometer Fall Detection & Wearable Check-In
   const [assistOpen, setAssistOpen] = useState(() =>
@@ -498,6 +505,35 @@ export function SeniorApp({
       onNotify(err instanceof Error ? err.message : 'Failed to log medication', true);
     } finally {
       setMedBusy(false);
+    }
+  }
+
+  async function handleSmartDispenserTrigger(eventType: 'dispensed_and_taken' | 'missed_dose') {
+    setDispenserBusy(true);
+    try {
+      const targetId = selectedDispenserMedId || snapshot.medicationSchedules[0]?.id;
+      const idx = Math.max(
+        0,
+        snapshot.medicationSchedules.findIndex((m) => m.id === targetId)
+      );
+      const slotLabel = `Slot ${idx + 1}`;
+      const res = await triggerSmartDispenserEvent({
+        deviceId: 'THUNA-BOX-01',
+        slotLabel,
+        scheduleId: targetId,
+        eventType,
+      });
+      onSnapshotUpdate(res.snapshot);
+      playChime(eventType === 'missed_dose' ? 'alert' : 'chime');
+      onNotify(
+        eventType === 'missed_dose'
+          ? `Missed dose alert from THUNA-BOX-01 (${slotLabel}) sent to Family.`
+          : `Smart Pill Dispenser (${slotLabel}): Medicine taken — Family notified!`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Smart dispenser event failed', true);
+    } finally {
+      setDispenserBusy(false);
     }
   }
 
@@ -1249,9 +1285,85 @@ export function SeniorApp({
         </div>
       )}
 
-      {/* TAB 5: MEDICATION REMINDERS */}
+      {/* TAB 5: MEDICATION REMINDERS & SMART PILL DISPENSER */}
       {tab === 'medications' && (
         <div className="space-y-6">
+          {/* Smart Pill Dispenser Integration Card */}
+          <Card className="border-zinc-300">
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0A0A0A] text-white shrink-0">
+                    <Box className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <CardTitle className="text-lg">Smart Pill Dispenser (THUNA-BOX-01)</CardTitle>
+                    <CardDescription>
+                      Auto-notifies Rahul in Dubai whenever a medicine compartment is opened &amp; taken
+                    </CardDescription>
+                  </div>
+                </div>
+                <Badge variant="safe">Connected • 94% Battery</Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                <label className="text-xs font-semibold text-zinc-700 shrink-0">
+                  Dispenser Slot:
+                </label>
+                <select
+                  value={selectedDispenserMedId || snapshot.medicationSchedules[0]?.id || ''}
+                  onChange={(e) => setSelectedDispenserMedId(e.target.value)}
+                  className="min-h-[44px] flex-1 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm text-[#0A0A0A]"
+                >
+                  {snapshot.medicationSchedules.map((med, i) => (
+                    <option key={med.id} value={med.id}>
+                      Slot {i + 1} ({med.reminder_time}) — {med.name} ({med.dosage})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <Button
+                  size="lg"
+                  variant="safe"
+                  className="min-h-[48px] w-full sm:w-auto"
+                  disabled={dispenserBusy || snapshot.medicationSchedules.length === 0}
+                  onClick={() => handleSmartDispenserTrigger('dispensed_and_taken')}
+                >
+                  {dispenserBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                  Simulate Dispenser: Medicine Taken → Notify Family
+                </Button>
+                <Button
+                  size="lg"
+                  variant="outline"
+                  className="min-h-[48px] w-full sm:w-auto"
+                  disabled={dispenserBusy || snapshot.medicationSchedules.length === 0}
+                  onClick={() => handleSmartDispenserTrigger('missed_dose')}
+                >
+                  Simulate Missed Dose Alert
+                </Button>
+              </div>
+
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowWebhookInfo((v) => !v)}
+                  className="text-xs font-semibold text-zinc-600 underline hover:text-black cursor-pointer"
+                >
+                  {showWebhookInfo ? 'Hide IoT Hardware Webhook Details' : 'Show IoT Hardware Webhook (ESP32 / Pi)'}
+                </button>
+                {showWebhookInfo && (
+                  <pre className="mt-2 overflow-x-auto rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-[11px] text-zinc-800">
+{`POST /api/pill-dispenser/event
+{ "deviceId": "THUNA-BOX-01", "slotLabel": "Slot 1", "eventType": "dispensed_and_taken" }`}
+                  </pre>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader>
               <CardTitle className="text-xl">Medication Reminders</CardTitle>
